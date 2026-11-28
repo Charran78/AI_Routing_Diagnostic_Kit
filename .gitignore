@@ -1,0 +1,22 @@
+# Entornos locales de Python
+venv/
+**/venv/
+
+# Configuración local (mantener versionado .env.example)
+.env
+**/.env
+
+# Resultados y caché del clasificador
+02_clasificador/results.jsonl
+02_clasificador/gatekeeper_cache.db*
+
+# Archivos generados por Python
+__pycache__/
+**/__pycache__/
+*.py[cod]
+
+# PDF fuente; no redistribuir sin permiso confirmado
+03_documentacion/AI model Routing _By_Adi_Agrawal.pdf
+
+# Ilustraciones actuales con métricas y garantías no verificadas
+03_documentacion/image_*.jpg
