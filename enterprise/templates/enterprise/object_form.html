@@ -1,0 +1,15 @@
+{% extends "enterprise/base.html" %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block content %}
+  <section class="panel narrow">
+    <h1>{{ page_title }}</h1>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <div class="actions">
+        <button type="submit">Guardar</button>
+        <a class="button secondary" href="{{ cancel_url }}">Cancelar</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

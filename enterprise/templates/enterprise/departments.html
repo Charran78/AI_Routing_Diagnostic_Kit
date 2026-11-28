@@ -1,0 +1,22 @@
+{% extends "enterprise/base.html" %}
+{% block title %}Departamentos{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <div><h1>Departamentos</h1><p>Organiza las colas por equipo responsable.</p></div>
+    <a class="button" href="{% url 'departamento_nuevo' %}">Añadir departamento</a>
+  </div>
+  <div class="panel table-wrap">
+    <table>
+      <thead><tr><th>Nombre</th><th>Identificador</th><th>Descripción</th><th>Estado</th><th></th></tr></thead>
+      <tbody>
+        {% for department in departments %}
+          <tr>
+            <td>{{ department.name }}</td><td>{{ department.slug }}</td><td>{{ department.description|default:"—" }}</td>
+            <td>{% if department.active %}Activo{% else %}Inactivo{% endif %}</td>
+            <td><a href="{% url 'departamento_editar' department.pk %}">Editar</a></td>
+          </tr>
+        {% empty %}<tr><td colspan="5">Todavía no hay departamentos.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}

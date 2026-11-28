@@ -1,0 +1,14 @@
+{% extends "enterprise/base.html" %}
+{% block title %}Acceso{% endblock %}
+{% block content %}
+  <section class="panel narrow">
+    <h1>Acceso local</h1>
+    <p>Inicia sesión con la cuenta creada para esta instalación.</p>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+      <button type="submit">Entrar</button>
+    </form>
+  </section>
+{% endblock %}

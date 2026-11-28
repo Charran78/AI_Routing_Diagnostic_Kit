@@ -1,6 +1,6 @@
 # AI Routing Diagnostic Kit
 
-Kit local de diagnóstico para clasificar solicitudes y evaluar un conjunto de casos de ejemplo. La clasificación de lenguaje se ejecuta con Ollama, configurado por defecto en el equipo local; el proyecto no integra proveedores cloud.
+Kit local para clasificar solicitudes y evaluar un conjunto de casos de ejemplo. Esta rama conserva el clasificador CLI v0.1 y añade una primera fase de la Suite Enterprise en Django. Ollama se configura localmente por defecto; la Suite Enterprise todavía no integra proveedores cloud, buzones ni despacho.
 
 ## Contenido
 
@@ -12,6 +12,9 @@ Kit local de diagnóstico para clasificar solicitudes y evaluar un conjunto de c
 02_clasificador/
   email_classifier.py
   test_email_classifier.py
+enterprise/
+  aplicación Django, modelos, servicios, migraciones, UI y pruebas
+manage.py
 03_documentacion/
   architecture_md.md
   Local Gatekeeper — Routing de IA en entornos regulados_ES.pdf
@@ -24,13 +27,14 @@ run_demo.bat
 run_demo.sh
 ```
 
-El clasificador escribe `02_clasificador/results.jsonl` y mantiene la caché en `02_clasificador/gatekeeper_cache.db`. Ambos son archivos locales generados al ejecutar el programa.
+El CLI escribe `02_clasificador/results.jsonl` y mantiene una caché SQLite en `02_clasificador/gatekeeper_cache.db`. La Suite Enterprise utiliza por defecto `enterprise/local.sqlite3`. Son almacenes distintos y locales; las credenciales de la bóveda Enterprise no se guardan en esas bases de datos.
 
 ## Requisitos y configuración
 
-- Python 3.10+ y las dependencias declaradas en `requirements.txt` (`requests` y `python-dotenv`).
+- Python 3.10+ y las dependencias declaradas en `requirements.txt` (`requests`, `python-dotenv`, Django y `keyring`). pip selecciona una versión de Django compatible con el Python instalado.
 - Ollama instalado y en ejecución para los casos que necesiten inferencia del modelo.
 - El modelo configurado por defecto en `.env.example` es `qwen2.5:1.5b`. Descárgalo con `ollama pull qwen2.5:1.5b`.
+- Para usar la bóveda en Linux se necesita un servicio Secret Service disponible y desbloqueado en la sesión. La bóveda falla cerrada si no encuentra un backend nativo admitido.
 
 Desde la raíz del proyecto, prepara el entorno e instala las dependencias:
 
@@ -62,6 +66,8 @@ Variables disponibles:
 | `CONFIDENCE_THRESHOLD` | `65` | Umbral de confianza usado por las reglas de escalado internas. |
 | `IMAP_HOST`, `IMAP_PORT`, `IMAP_USER`, `IMAP_PASSWORD`, `IMAP_FOLDER`, `IMAP_LIMIT` | Servidor y credenciales de ejemplo | Acceso opcional al buzón para el modo `--live`; configura credenciales reales solo en el `.env` local. |
 
+`02_clasificador/.env` es una configuración local ignorada por Git, no una bóveda cifrada. En particular, el CLI actual lee `IMAP_PASSWORD` desde ese archivo en texto claro; no uses credenciales de un buzón real en un entorno compartido ni asumas que esta contraseña ya está protegida por la bóveda Enterprise. Esta integración todavía debe migrarse a un almacén seguro.
+
 ## Ejecución
 
 Desde cualquier directorio se pueden invocar los lanzadores por su ruta. Ambos operan sobre los archivos de este proyecto, copian la configuración local solo si falta y devuelven un código de error si falla el clasificador o el harness.
@@ -82,9 +88,14 @@ python 02_clasificador/email_classifier.py --golden
 
 # Evaluar los resultados existentes; no genera resultados simulados
 python 01_harness/eval_harness.py
+
+# Leer hasta IMAP_LIMIT mensajes del buzón configurado (solo con datos autorizados)
+python 02_clasificador/email_classifier.py --live
 ```
 
-El clasificador admite `--golden`, `--live` y `--no-cache`. `--golden` procesa `01_harness/golden_set.jsonl`; `--live` intenta leer el buzón IMAP configurado en `02_clasificador/.env`; `--no-cache` omite la lectura de resultados previos, pero las clasificaciones nuevas se siguen escribiendo en la caché SQLite. El harness requiere `02_clasificador/results.jsonl` y rechaza resultados con IDs ausentes, duplicados o ajenos al Golden Set.
+El clasificador admite `--golden`, `--live` y `--no-cache`. Si no se especifica ninguno, usa `--golden`. `--golden` procesa `01_harness/golden_set.jsonl`; `--live` accede por IMAP sobre SSL al buzón configurado en `02_clasificador/.env`. El acceso IMAP actual selecciona la carpeta en modo lectura-escritura y solicita los mensajes con `RFC822`; según el servidor, esto puede marcarlos como leídos. Comprueba el comportamiento con una cuenta de prueba antes de usar cualquier buzón operativo.
+
+`--no-cache` omite la lectura de resultados previos, pero las clasificaciones nuevas se siguen escribiendo en la caché SQLite. El harness requiere `02_clasificador/results.jsonl` y rechaza resultados con IDs ausentes, duplicados o ajenos al Golden Set. El lanzador ejecuta el clasificador sobre el Golden Set y luego el harness; no inicia Django ni conecta el modo IMAP.
 
 Pruebas unitarias y de regresión:
 
@@ -95,12 +106,55 @@ python -m unittest discover -s 02_clasificador -p "test_*.py"
 
 ## Alcance y límites
 
-- No hay integración con proveedores cloud: `cloud_escalado` es una etiqueta de ruta en el resultado, no una llamada a un proveedor. Por defecto Ollama usa `http://localhost:11434`; si se cambia `OLLAMA_BASE_URL`, las solicitudes se envían al endpoint configurado.
-- La detección de PII usa patrones regex para DNI/NIE, IBAN, tarjetas y teléfonos. Detectar PII no la anonimiza ni la elimina del texto; el texto original se entrega al endpoint de Ollama cuando se necesita inferencia.
+- No hay integración con proveedores cloud: `cloud_escalado` es una etiqueta de ruta en el resultado, no una llamada a un proveedor. Por defecto Ollama usa `http://localhost:11434`; si cambias `OLLAMA_BASE_URL` por un servidor remoto, el clasificador enviará solicitudes a ese endpoint. Verifica quién lo opera y sus condiciones de tratamiento antes de procesar datos.
+- La detección de PII usa patrones regex para DNI/NIE, IBAN, tarjetas y teléfonos; no es una detección exhaustiva. Detectar PII no la anonimiza ni la elimina. Cuando se necesita inferencia, el prompt de Ollama incluye el canal, el asunto y hasta los primeros 800 caracteres del cuerpo; el remitente, `Reply-To` y las cabeceras se usan localmente, pero no se incluyen en ese prompt. No envíes datos reales a un endpoint remoto basándote en esta detección.
 - El coste del informe es una estimación calculada con constantes de precios, tokens medios y coste local amortizado definidos en `01_harness/eval_harness.py`; no es una cotización ni una medición de facturación real.
 - `01_harness/golden_set.jsonl` contiene casos usados como entradas de inferencia y para calcular métricas de evaluación. No se usa para entrenar el modelo ni como ejemplos few-shot del prompt.
 - Las métricas describen la ejecución evaluada y no garantizan resultados de producción.
 - Los PDFs de referencia en español e inglés están disponibles aquí: [PDF en español](03_documentacion/Local%20Gatekeeper%20%E2%80%94%20Routing%20de%20IA%20en%20entornos%20regulados_ES.pdf) y [PDF en inglés](03_documentacion/Local%20Gatekeeper%20%E2%80%94%20AI%20Routing%20in%20Regulated%20Environments_EN.pdf).
 
+### Persistencia y retención del CLI
+
+El modo `--live` no guarda una copia íntegra del correo, pero sí crea una huella SHA-256 derivada del asunto, cuerpo, cabeceras y `Reply-To`, y almacena el resultado de clasificación en `gatekeeper_cache.db`. El resultado puede incluir un resumen generado que reproduzca información del correo. `results.jsonl` también contiene los resultados exportados y se sobrescribe en cada ejecución. La caché no tiene caducidad ni existe todavía un flujo de borrado o retención desde la aplicación; protege estos archivos y sus copias de seguridad como datos potencialmente sensibles y define un proceso de eliminación en el host.
+
+El contenido del mensaje se procesa en memoria durante la ejecución. En el camino de inferencia, el asunto y hasta 800 caracteres del cuerpo se envían al endpoint configurado en `OLLAMA_BASE_URL`; con la configuración predeterminada ese endpoint es local. La etiqueta `cloud_escalado` no envía datos a la nube. Ni el detector regex ni el flujo actual anonimizan correos.
 
 El código del kit indica licencia MIT en [license.md](license.md).
+La idea inicial del clasificador v0.1 se inspiró en la publicación *AI model Routing* de Adi Agrawal. El documento fuente no se incluye en el repositorio.
+
+## Suite Enterprise (fase local)
+
+La aplicación Django está aislada bajo `enterprise/`; no reemplaza el CLI, el clasificador, el Golden Set existente ni sus scripts. Esta es una fase inicial de configuración y simulación, no una suite operativa completa. Usa SQLite local (`enterprise/local.sqlite3`) por defecto y no configura buzones ni integra proveedores.
+
+Con las dependencias del proyecto instaladas, desde la raíz:
+
+```bash
+python manage.py migrate
+python manage.py createsuperuser
+python manage.py runserver 127.0.0.1:8000
+```
+
+Abre `http://127.0.0.1:8000/`. La aplicación requiere iniciar sesión; no hay registro público ni configuración multi-tenant. En modo local genera una clave aleatoria solo para el proceso si no se define `DJANGO_SECRET_KEY`, por lo que las sesiones se invalidan al reiniciar y las huellas HMAC de configuración no se pueden comparar entre ejecuciones. Para conservar trazabilidad entre reinicios, guarda la clave fuera del repositorio e inyéctala al proceso como variable de entorno. La aplicación no lee `DJANGO_SECRET_KEY` desde la bóveda de credenciales. En un despliegue, define `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` mediante el gestor seguro del entorno y `DJANGO_ALLOWED_HOSTS`; configura HTTPS antes de exponerlo. La configuración de producción falla al arrancar si no se proporciona una lista explícita de hosts. No guardes secretos en el repositorio ni en `.env.example`. `DJANGO_DB_PATH` permite indicar otra ruta SQLite.
+
+Las migraciones crean departamentos, colas y una regla de ejemplo. Todas las páginas de configuración, simulación, carga del Golden Set y auditoría requieren iniciar sesión, pero todavía no hay roles diferenciados: cualquier usuario autenticado puede acceder a ellas. La bóveda exige además el permiso `enterprise.manage_secret_vault` (incluido para superusuarios). No hay una pantalla de alta o gestión de usuarios; no crees cuentas para personas no autorizadas ni expongas esta fase como servicio compartido.
+
+Departamentos, colas/destinos y reglas son configurables desde la UI. La simulación evalúa coincidencias literales en asunto, remitente o cuerpo en memoria, sin guardar el texto ni llamar a inferencia. La carga Golden Set se limita durante la recepción y valida JSONL UTF-8 (máximo 2 MiB y 500 casos) con `id` y el objeto `expected` (`cola_destino`, `urgencia`, `corte_servicio`, `contiene_pii`, `riesgo_seguridad`); los casos opcionales `canal`, `from`, `reply_to`, `subject`, `body` y `headers` se validan cuando están presentes. El fichero no se persiste ni se envía a modelos o servicios cloud.
+
+El ledger registra un identificador interno del operador (no su nombre/correo), fecha, acción, tipo e identificador del objeto, además de huellas HMAC de configuración. Usa una `DJANGO_SECRET_KEY` estable y guardada fuera del repo para poder comparar huellas entre reinicios; rotarla cambia la referencia de huella. La aplicación bloquea actualizaciones y borrados del ledger; esto no protege frente a quien pueda editar directamente el fichero SQLite. Los destinos de correo son configuración almacenada localmente, no una integración: despachar una cola a un destino requiere una fase posterior explícita. Hasta entonces no hay lectura de cuentas Gmail, conexión de proveedores, inferencia ni envío de correo.
+
+### Bóveda de credenciales
+
+La sección **Bóveda** permite a un operador con el permiso `enterprise.manage_secret_vault` guardar, rotar, consultar el estado y eliminar credenciales con CSRF; los superusuarios reciben ese permiso por defecto. En la configuración local indicada arriba, el valor viaja por loopback HTTP al proceso web; el despliegue debe usar HTTPS. Desde el proceso se guarda en el almacén nativo del sistema mediante `keyring` (Windows Credential Manager, macOS Keychain o Secret Service en Linux). SQLite, el ledger y la interfaz solo reciben metadatos y una huella HMAC de servicio/alias; el valor nunca se vuelve a renderizar. Usa alias técnicos como `production` o `primary`, nunca nombres ni correos: el alias se utiliza como identificador visible en el almacén nativo. Si el backend nativo seguro no está disponible, la operación falla cerrada: no se usa un backend de texto plano ni un fichero alternativo. Los servicios incluyen Groq, OpenRouter, Ollama Cloud, Gmail OAuth, Microsoft 365 OAuth, OpenAI, Anthropic, Azure OpenAI, Gemini y credenciales empresariales genéricas.
+
+Guardar una API key **no activa** el proveedor ni autoriza a enviarle datos. La inferencia cloud, Gmail y el despacho siguen sin conectarse en esta fase. Todos los POST y variables locales de la bóveda se marcan como sensibles para redactarlos también en informes de error de desarrollo; una prueba fuerza una excepción para verificar que el valor no aparece en HTML ni en los logs Django. La protección depende también de que el equipo y la cuenta del sistema operativo estén protegidos, el almacén esté desbloqueado solo para usuarios autorizados y los backups/rotación del vault se gestionen en el host. No se puede prometer ausencia absoluta de fugas en un host comprometido; el secreto existe brevemente en memoria y en el cuerpo POST durante la operación. En despliegues, usa HTTPS, restringe el acceso al servidor y configura el proxy para no registrar cuerpos POST. HSTS include-subdomains y preload quedan desactivados por defecto: actívalos con `DJANGO_HSTS_INCLUDE_SUBDOMAINS=1` o `DJANGO_HSTS_PRELOAD=1` solo tras verificar el dominio y todos sus subdominios. `DJANGO_SECRET_KEY` debe gestionarse aparte en el almacén seguro de despliegue o en el gestor de secretos del SO.
+
+Comprobaciones de la suite:
+
+```bash
+python manage.py check
+python manage.py test enterprise
+```
+
+`runserver` es solo para desarrollo local y escucha en loopback con el comando anterior. Aunque `DJANGO_DEBUG=0` activa redirección HTTPS, cookies seguras y HSTS (un año por defecto), este repositorio aún no documenta ni valida una configuración de producción con servidor WSGI, proxy TLS, estáticos, copias de seguridad y recuperación. En particular, no configura cabeceras de proxy de confianza; no expongas la aplicación detrás de un terminador TLS sin diseñar y probar esa configuración. El código actual no aporta aislamiento multiusuario por organización ni roles de negocio.
+
+La auditoría es append-only a nivel de la aplicación, no un ledger inmutable frente a acceso directo al host o edición de SQLite. Las copias de seguridad de la base y del almacén de credenciales del sistema requieren controles y retención propios. No se promete riesgo cero ante un equipo comprometido: el secreto de bóveda existe brevemente en memoria y en el cuerpo POST mientras se procesa.

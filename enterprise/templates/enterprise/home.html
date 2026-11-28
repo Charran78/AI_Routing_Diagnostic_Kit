@@ -1,0 +1,22 @@
+{% extends "enterprise/base.html" %}
+{% block title %}Inicio{% endblock %}
+{% block content %}
+  <h1>Suite Enterprise</h1>
+  <p class="lead">Configuración local de reglas y trazabilidad. Esta versión no envía correo ni ejecuta inferencia.</p>
+  <div class="cards">
+    <a class="panel card" href="{% url 'departamentos' %}"><strong>{{ department_count }}</strong><span>Departamentos</span></a>
+    <a class="panel card" href="{% url 'colas' %}"><strong>{{ queue_count }}</strong><span>Colas y destinos</span></a>
+    <a class="panel card" href="{% url 'reglas' %}"><strong>{{ rule_count }}</strong><span>Reglas activas e inactivas</span></a>
+    <a class="panel card" href="{% url 'auditoria' %}"><strong>{{ audit_count }}</strong><span>Eventos de auditoría</span></a>
+    {% if perms.enterprise.manage_secret_vault %}<a class="panel card" href="{% url 'boveda' %}"><strong>SO</strong><span>Bóveda de secretos</span></a>{% endif %}
+  </div>
+  <section class="panel">
+    <h2>Primeros pasos</h2>
+    <ol>
+      <li>Revisa departamentos y colas; añade el destino de correo que corresponda.</li>
+      <li>Configura reglas simples de coincidencia y pruébalas en Simulación.</li>
+      <li>Valida un JSONL propio desde Golden Set; no se conserva ni se envía a inferencia.</li>
+    </ol>
+    <p class="notice">Configurar un destino no despacha mensajes. La entrega de colas requiere la siguiente fase.</p>
+  </section>
+{% endblock %}

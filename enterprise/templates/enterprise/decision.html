@@ -1,0 +1,31 @@
+{% extends "enterprise/base.html" %}
+{% block title %}Simulación local{% endblock %}
+{% block content %}
+  <section class="panel">
+    <h1>Simulación local</h1>
+    <p>Evalúa las reglas activas en este formulario. El contenido no se guarda y no se llama a modelos ni servicios externos.</p>
+    <p class="notice">No pegues información sensible. La auditoría registra solo los identificadores de la regla y la cola seleccionadas.</p>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button type="submit">Evaluar reglas</button>
+    </form>
+  </section>
+  {% if decision %}
+    <section class="panel" aria-live="polite">
+      <h2>Resultado</h2>
+      {% if target %}
+        <p>Cola: <strong>{{ target.name }}</strong> ({{ target.department.name }})</p>
+        <p>Regla: {{ decision.rule_name }}</p>
+        {% if target.email_destination %}
+          <p>Destino configurado: {{ target.email_destination }}</p>
+        {% else %}
+          <p>La cola todavía no tiene destino configurado.</p>
+        {% endif %}
+      {% else %}
+        <p>Ninguna regla coincidió; no se asignó una cola.</p>
+      {% endif %}
+      <p class="notice">Este resultado es una simulación. No se envió ningún mensaje.</p>
+    </section>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "enterprise/base.html" %}
+{% block title %}Colas{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <div><h1>Colas y destinos</h1><p>El destino se guarda como configuración; todavía no se envía correo.</p></div>
+    <a class="button" href="{% url 'cola_nueva' %}">Añadir cola</a>
+  </div>
+  <div class="panel table-wrap">
+    <table>
+      <thead><tr><th>Cola</th><th>Departamento</th><th>Destino de correo</th><th>Estado</th><th></th></tr></thead>
+      <tbody>
+        {% for queue in queues %}
+          <tr>
+            <td>{{ queue.name }} <span class="muted">({{ queue.slug }})</span></td>
+            <td>{{ queue.department.name }}</td>
+            <td>{{ queue.email_destination|default:"Sin configurar" }}</td>
+            <td>{% if queue.active %}Activa{% else %}Inactiva{% endif %}</td>
+            <td><a href="{% url 'cola_editar' queue.pk %}">Editar</a></td>
+          </tr>
+        {% empty %}<tr><td colspan="5">Todavía no hay colas.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}

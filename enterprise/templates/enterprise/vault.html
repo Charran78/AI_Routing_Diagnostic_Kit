@@ -1,0 +1,38 @@
+{% extends "enterprise/base.html" %}
+{% block title %}Bóveda de secretos{% endblock %}
+{% block content %}
+  <h1>Bóveda de secretos del sistema</h1>
+  <p class="lead">Las credenciales se guardan en el almacén nativo del sistema operativo, nunca en SQLite. No hay conexión con proveedores ni envío de correo.</p>
+  <p class="notice">El almacén debe estar desbloqueado. La aplicación solo informa si una referencia está configurada; el valor guardado no vuelve a mostrarse en la interfaz.</p>
+
+  <section class="panel narrow">
+    <h2>Registrar o rotar una credencial</h2>
+    <form method="post" autocomplete="off">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="save">
+      {{ write_form.as_p }}
+      <button type="submit">Guardar credencial</button>
+    </form>
+  </section>
+
+  <section class="panel narrow">
+    <h2>Consultar estado</h2>
+    <p>Indica servicio y alias. La respuesta solo será «configurada» o «no configurada».</p>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="check">
+      {{ reference_form.as_p }}
+      <button type="submit">Consultar</button>
+    </form>
+  </section>
+
+  <section class="panel narrow">
+    <h2>Eliminar una credencial</h2>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="delete">
+      {{ delete_form.as_p }}
+      <button type="submit">Eliminar credencial</button>
+    </form>
+  </section>
+{% endblock %}

@@ -1,0 +1,38 @@
+{% load static %}
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Suite Enterprise{% endblock %} · AI Routing</title>
+  <link rel="stylesheet" href="{% static 'enterprise/app.css' %}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{% url 'inicio' %}">AI Routing · Enterprise</a>
+    {% if request.user.is_authenticated %}
+      <nav aria-label="Navegación principal">
+        <a href="{% url 'departamentos' %}">Departamentos</a>
+        <a href="{% url 'colas' %}">Colas</a>
+        <a href="{% url 'reglas' %}">Reglas</a>
+        <a href="{% url 'simulacion' %}">Simulación</a>
+        <a href="{% url 'golden_set' %}">Golden Set</a>
+        <a href="{% url 'auditoria' %}">Auditoría</a>
+        {% if perms.enterprise.manage_secret_vault %}<a href="{% url 'boveda' %}">Bóveda</a>{% endif %}
+      </nav>
+      <form class="logout" method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <button class="link-button" type="submit">Salir ({{ request.user.get_username }})</button>
+      </form>
+    {% endif %}
+  </header>
+  <main class="container">
+    {% if messages %}
+      <div class="messages" role="status" aria-live="polite">
+        {% for message in messages %}<p>{{ message }}</p>{% endfor %}
+      </div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

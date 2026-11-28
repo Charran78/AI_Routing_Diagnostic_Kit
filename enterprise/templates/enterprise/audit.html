@@ -1,0 +1,33 @@
+{% extends "enterprise/base.html" %}
+{% block title %}Auditoría{% endblock %}
+{% block content %}
+  <h1>Ledger de auditoría</h1>
+  <p>Solo lectura desde la aplicación. Los snapshots contienen metadatos permitidos; no incluyen cuerpos ni direcciones de correo.</p>
+  <div class="panel table-wrap">
+    <table>
+      <thead><tr><th>Fecha</th><th>Actor</th><th>Acción</th><th>Objeto</th><th>Snapshot redactado</th></tr></thead>
+      <tbody>
+        {% for event in events %}
+          <tr>
+            <td>{{ event.created_at|date:"Y-m-d H:i:s T" }}</td>
+            <td>{{ event.actor }}</td>
+            <td>{{ event.action }}</td>
+            <td>{{ event.object_type }} #{{ event.object_id }}</td>
+            <td>
+              {% for key, value in event.snapshot.items %}
+                <span class="tag">{{ key }}: {{ value }}</span>
+              {% empty %}—{% endfor %}
+            </td>
+          </tr>
+        {% empty %}<tr><td colspan="5">No hay eventos registrados.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if is_paginated %}
+    <nav class="pagination" aria-label="Paginación de auditoría">
+      {% if page_obj.has_previous %}<a href="?page={{ page_obj.previous_page_number }}">Anterior</a>{% endif %}
+      <span>Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}</span>
+      {% if page_obj.has_next %}<a href="?page={{ page_obj.next_page_number }}">Siguiente</a>{% endif %}
+    </nav>
+  {% endif %}
+{% endblock %}

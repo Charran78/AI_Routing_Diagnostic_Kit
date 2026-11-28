@@ -1,0 +1,20 @@
+{% extends "enterprise/base.html" %}
+{% block title %}Validar Golden Set{% endblock %}
+{% block content %}
+  <section class="panel narrow">
+    <h1>Validar Golden Set propio</h1>
+    <p>Sube un JSONL UTF-8, con un caso por línea. Se comprueban campos e identificadores; el fichero y sus casos no se guardan.</p>
+    <p class="notice">Límite: 2 MiB y 500 casos. La validación es estructural: no ejecuta inferencia, no usa servicios cloud y no sustituye una revisión de calidad.</p>
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <button type="submit">Validar fichero</button>
+    </form>
+  </section>
+  {% if validation %}
+    <section class="panel" role="status">
+      <h2>Validación correcta</h2>
+      <p>{{ validation.case_count }} casos JSONL válidos. El contenido del fichero se descartó tras la validación.</p>
+    </section>
+  {% endif %}
+{% endblock %}

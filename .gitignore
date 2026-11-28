@@ -9,6 +9,7 @@ venv/
 # Resultados y caché del clasificador
 02_clasificador/results.jsonl
 02_clasificador/gatekeeper_cache.db*
+enterprise/*.sqlite3*
 
 # Archivos generados por Python
 __pycache__/

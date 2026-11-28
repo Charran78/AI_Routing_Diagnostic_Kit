@@ -1,0 +1,24 @@
+{% extends "enterprise/base.html" %}
+{% block title %}Reglas{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <div><h1>Reglas declarativas</h1><p>Coincidencia literal sin distinguir mayúsculas. Menor prioridad se evalúa primero.</p></div>
+    <a class="button" href="{% url 'regla_nueva' %}">Añadir regla</a>
+  </div>
+  <div class="panel table-wrap">
+    <table>
+      <thead><tr><th>Prioridad</th><th>Regla</th><th>Campo y valor</th><th>Cola</th><th>Estado</th><th></th></tr></thead>
+      <tbody>
+        {% for rule in rules %}
+          <tr>
+            <td>{{ rule.priority }}</td><td>{{ rule.name }}</td>
+            <td>{{ rule.get_match_field_display }} contiene «{{ rule.match_value }}»</td>
+            <td>{{ rule.queue.name }}</td>
+            <td>{% if rule.active %}Activa{% else %}Inactiva{% endif %}</td>
+            <td><a href="{% url 'regla_editar' rule.pk %}">Editar</a></td>
+          </tr>
+        {% empty %}<tr><td colspan="6">Todavía no hay reglas.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}
