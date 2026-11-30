@@ -1,0 +1,21 @@
+{% extends "enterprise/base.html" %}
+{% block title %}{{ installation.name }}{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <div><h1>{{ installation.customer_name }} — {{ installation.name }}</h1><p>{{ installation.location|default:"Sin ubicación registrada" }}</p></div>
+    {% if perms.enterprise.manage_support_data %}
+      <div class="actions">
+        <a class="button" href="{% url 'activo_nuevo' %}">Añadir activo</a>
+        <a class="button secondary" href="{% url 'incidencia_nueva' %}">Abrir incidencia</a>
+      </div>
+    {% endif %}
+  </div>
+  <section class="panel">
+    <h2>Activos</h2>
+    <ul>{% for asset in installation.assets.all %}<li><a href="{% url 'activo_detalle' asset.pk %}">{{ asset.asset_tag }} — {{ asset.name }}</a> ({{ asset.get_status_display }})</li>{% empty %}<li>No hay activos registrados.</li>{% endfor %}</ul>
+  </section>
+  <section class="panel">
+    <h2>Incidencias</h2>
+    <ul>{% for case in installation.cases.all %}<li><a href="{% url 'incidencia_detalle' case.pk %}">INC-{{ case.pk }} — {{ case.summary }}</a> ({{ case.get_status_display }})</li>{% empty %}<li>No hay incidencias registradas.</li>{% endfor %}</ul>
+  </section>
+{% endblock %}

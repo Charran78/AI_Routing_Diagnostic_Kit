@@ -1,0 +1,34 @@
+{% extends "enterprise/base.html" %}
+{% load tz %}
+{% block title %}INC-{{ case.pk }}{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <div><h1>INC-{{ case.pk }} · {{ case.summary }}</h1><p>{{ case.get_status_display }} · Prioridad {{ case.get_priority_display }} · Cola {{ case.queue.name }}</p></div>
+    {% if perms.enterprise.manage_support_data %}<a class="button" href="{% url 'incidencia_actualizar' case.pk %}">Actualizar incidencia</a>{% endif %}
+  </div>
+  <section class="panel">
+    <h2>Expediente</h2>
+    <dl>
+      <dt>Instalación</dt><dd><a href="{% url 'instalacion_detalle' case.installation_id %}">{{ case.installation }}</a></dd>
+      <dt>Activo</dt><dd>{% if case.asset %}<a href="{% url 'activo_detalle' case.asset_id %}">{{ case.asset.asset_tag }} — {{ case.asset.name }}</a>{% else %}No asociado{% endif %}</dd>
+      <dt>Persona que informa</dt><dd>{{ case.reporter_name }} · {{ case.reporter_email }} <span class="muted">(declarado por quien informa)</span></dd>
+      <dt>Persona afectada</dt><dd>{{ case.affected_name }} · {{ case.affected_email }} <span class="muted">(declarado por quien informa; no se infiere del remitente)</span></dd>
+      <dt>Hora declarada del incidente</dt><dd>{% if case.occurred_at %}{% timezone "UTC" %}{{ case.occurred_at|date:"Y-m-d H:i:s T" }}{% endtimezone %}{% else %}No indicada{% endif %}</dd>
+      <dt>Recepción registrada por el sistema</dt><dd>{% timezone "UTC" %}{{ case.received_at|date:"Y-m-d H:i:s T" }}{% endtimezone %}</dd>
+      <dt>Descripción redactada</dt><dd>{{ case.description|linebreaksbr }}</dd>
+    </dl>
+  </section>
+  <section class="panel">
+    <h2>Cronología append-only (UTC)</h2>
+    <ol>
+      {% for event in case.timeline.all %}
+        <li>
+          <strong>{{ event.get_event_type_display }}</strong>
+          {% timezone "UTC" %}<time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:"Y-m-d H:i:s T" }}</time>{% endtimezone %}
+          <p>{{ event.note|linebreaksbr }}</p>
+          <small>Actor interno: {{ event.actor }}</small>
+        </li>
+      {% empty %}<li>No hay eventos registrados.</li>{% endfor %}
+    </ol>
+  </section>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "enterprise/base.html" %}
+{% load tz %}
+{% block title %}Incidencias{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <div><h1>Incidencias</h1><p>Expedientes abiertos manualmente por operadores autorizados.</p></div>
+    {% if perms.enterprise.manage_support_data %}<a class="button" href="{% url 'incidencia_nueva' %}">Abrir incidencia</a>{% endif %}
+  </div>
+  <div class="panel table-wrap">
+    <table>
+      <thead><tr><th>Referencia</th><th>Resumen</th><th>Instalación / activo</th><th>Estado</th><th>Prioridad</th><th>Cola</th><th>Recibida</th></tr></thead>
+      <tbody>
+        {% for case in cases %}
+          <tr>
+            <td><a href="{% url 'incidencia_detalle' case.pk %}">INC-{{ case.pk }}</a></td>
+            <td>{{ case.summary }}</td>
+            <td>{{ case.installation }}{% if case.asset %}<br>{{ case.asset.asset_tag }} — {{ case.asset.name }}{% endif %}</td>
+            <td>{{ case.get_status_display }}</td>
+            <td>{{ case.get_priority_display }}</td>
+            <td>{{ case.queue.name }}</td>
+            <td>{% timezone "UTC" %}{{ case.received_at|date:"Y-m-d H:i:s T" }}{% endtimezone %}</td>
+          </tr>
+        {% empty %}<tr><td colspan="7">Todavía no hay incidencias.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}

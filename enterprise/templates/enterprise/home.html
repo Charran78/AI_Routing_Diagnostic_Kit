@@ -8,8 +8,20 @@
     <a class="panel card" href="{% url 'colas' %}"><strong>{{ queue_count }}</strong><span>Colas y destinos</span></a>
     <a class="panel card" href="{% url 'reglas' %}"><strong>{{ rule_count }}</strong><span>Reglas activas e inactivas</span></a>
     <a class="panel card" href="{% url 'auditoria' %}"><strong>{{ audit_count }}</strong><span>Eventos de auditoría</span></a>
+    {% if perms.enterprise.view_support_data or perms.enterprise.manage_support_data %}
+      <a class="panel card" href="{% url 'instalaciones' %}"><strong>{{ installation_count }}</strong><span>Instalaciones</span></a>
+      <a class="panel card" href="{% url 'activos' %}"><strong>{{ asset_count }}</strong><span>Activos</span></a>
+      <a class="panel card" href="{% url 'incidencias' %}"><strong>{{ case_count }}</strong><span>Incidencias</span></a>
+    {% endif %}
     {% if perms.enterprise.manage_secret_vault %}<a class="panel card" href="{% url 'boveda' %}"><strong>SO</strong><span>Bóveda de secretos</span></a>{% endif %}
   </div>
+  {% if perms.enterprise.view_support_data or perms.enterprise.manage_support_data %}
+    <section class="panel">
+      <h2>Gestión local de soporte</h2>
+      <p>Registra instalaciones, activos e incidencias manualmente. No se reciben correos ni se conectan sistemas externos.</p>
+      <p class="notice">No pegues cuerpos completos de mensajes, credenciales, claves ni adjuntos en descripciones o notas. Registra solo el resumen operativo necesario.</p>
+    </section>
+  {% endif %}
   <section class="panel">
     <h2>Primeros pasos</h2>
     <ol>

@@ -14,6 +14,54 @@ urlpatterns = [
     ),
     path("salir/", auth_views.LogoutView.as_view(), name="logout"),
     path("inicio/", views.HomeView.as_view(), name="inicio"),
+    path(
+        "soporte/instalaciones/",
+        views.InstallationListView.as_view(),
+        name="instalaciones",
+    ),
+    path(
+        "soporte/instalaciones/nueva/",
+        views.InstallationCreateView.as_view(),
+        name="instalacion_nueva",
+    ),
+    path(
+        "soporte/instalaciones/<int:pk>/",
+        views.InstallationDetailView.as_view(),
+        name="instalacion_detalle",
+    ),
+    path("soporte/activos/", views.AssetListView.as_view(), name="activos"),
+    path("soporte/activos/nuevo/", views.AssetCreateView.as_view(), name="activo_nuevo"),
+    path(
+        "soporte/activos/<int:pk>/",
+        views.AssetDetailView.as_view(),
+        name="activo_detalle",
+    ),
+    path(
+        "soporte/activos/<int:pk>/intervencion/",
+        views.AssetInterventionView.as_view(),
+        name="activo_intervencion",
+    ),
+    path(
+        "soporte/activos/<int:pk>/sustituir/",
+        views.AssetReplacementView.as_view(),
+        name="activo_sustituir",
+    ),
+    path("soporte/incidencias/", views.SupportCaseListView.as_view(), name="incidencias"),
+    path(
+        "soporte/incidencias/nueva/",
+        views.SupportCaseCreateView.as_view(),
+        name="incidencia_nueva",
+    ),
+    path(
+        "soporte/incidencias/<int:pk>/",
+        views.SupportCaseDetailView.as_view(),
+        name="incidencia_detalle",
+    ),
+    path(
+        "soporte/incidencias/<int:pk>/actualizar/",
+        views.SupportCaseUpdateView.as_view(),
+        name="incidencia_actualizar",
+    ),
     path("departamentos/", views.DepartmentListView.as_view(), name="departamentos"),
     path(
         "departamentos/nuevo/",

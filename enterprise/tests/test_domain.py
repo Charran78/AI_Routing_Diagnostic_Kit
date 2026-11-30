@@ -23,6 +23,23 @@ class RoutingDomainTests(unittest.TestCase):
         self.assertEqual((result.queue_id, result.rule_id), (1, 2))
         self.assertTrue(result.destination_configured)
 
+    def test_existing_match_fields_still_route(self):
+        requests = {
+            "subject": RoutingRequest("factura", "", ""),
+            "sender": RoutingRequest("", "factura", ""),
+            "body": RoutingRequest("", "", "factura"),
+        }
+
+        for match_field, request in requests.items():
+            with self.subTest(match_field=match_field):
+                result = evaluate_rules(
+                    request,
+                    [RuleSpec(1, "Existing", match_field, "factura", 1)],
+                    [QueueSpec(1, "Facturación")],
+                )
+
+                self.assertEqual((result.queue_id, result.rule_id), (1, 1))
+
     def test_inactive_rule_or_queue_never_routes(self):
         result = evaluate_rules(
             RoutingRequest("factura", "", ""),
@@ -37,6 +54,50 @@ class RoutingDomainTests(unittest.TestCase):
         result = evaluate_rules(
             RoutingRequest("factura", "", ""),
             [RuleSpec(1, "Corrupt rule", "unknown", "factura", 1)],
+            [QueueSpec(1, "Facturación")],
+        )
+
+        self.assertIsNone(result.queue_id)
+        self.assertIsNone(result.rule_id)
+
+    def test_comma_separated_terms_are_literal_case_insensitive_or_alternatives(self):
+        result = evaluate_rules(
+            RoutingRequest(
+                "Consulta general",
+                "persona@example.test",
+                "Por favor, revisar el AVISO urgente.",
+            ),
+            [RuleSpec(1, "Urgente", "body", "  factura, aviso urgente ,, ", 1)],
+            [QueueSpec(1, "Facturación")],
+        )
+
+        self.assertEqual((result.queue_id, result.rule_id), (1, 1))
+
+    def test_combined_field_checks_only_subject_and_body(self):
+        ignored_sender = evaluate_rules(
+            RoutingRequest("Consulta", "frase secreta", "Sin coincidencias"),
+            [RuleSpec(1, "Combined", "subject_body", "frase secreta", 1)],
+            [QueueSpec(1, "Facturación")],
+        )
+        matched_subject = evaluate_rules(
+            RoutingRequest("FRASE secreta", "persona@example.test", "Consulta"),
+            [RuleSpec(2, "Combined", "subject_body", "frase secreta", 1)],
+            [QueueSpec(1, "Facturación")],
+        )
+        matched_body = evaluate_rules(
+            RoutingRequest("Consulta", "persona@example.test", "FRASE secreta"),
+            [RuleSpec(3, "Combined", "subject_body", "frase secreta", 1)],
+            [QueueSpec(1, "Facturación")],
+        )
+
+        self.assertIsNone(ignored_sender.queue_id)
+        self.assertEqual((matched_subject.queue_id, matched_subject.rule_id), (1, 2))
+        self.assertEqual((matched_body.queue_id, matched_body.rule_id), (1, 3))
+
+    def test_empty_comma_separated_terms_never_match(self):
+        result = evaluate_rules(
+            RoutingRequest("anything", "", "anything"),
+            [RuleSpec(1, "Empty", "subject_body", " ,  , ", 1)],
             [QueueSpec(1, "Facturación")],
         )
 

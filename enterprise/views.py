@@ -5,14 +5,20 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.db import transaction
-from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest
-from django.urls import reverse_lazy
+from django.http import (
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseRedirect,
+)
+from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.debug import sensitive_variables
 from django.views.generic import (
     CreateView,
+    DetailView,
     FormView,
     ListView,
     TemplateView,
@@ -28,6 +34,10 @@ from enterprise.domain import (
     evaluate_rules,
 )
 from enterprise.forms import (
+    AssetForm,
+    AssetInterventionForm,
+    AssetReplacementForm,
+    CustomerInstallationForm,
     DecisionForm,
     DepartmentForm,
     GoldenSetUploadForm,
@@ -36,15 +46,28 @@ from enterprise.forms import (
     SecretDeleteForm,
     SecretReferenceForm,
     SecretWriteForm,
+    SupportCaseForm,
+    SupportCaseUpdateForm,
 )
 from enterprise.models import (
+    Asset,
     AuditEvent,
+    CustomerInstallation,
     Department,
     DjangoAuditRepository,
     RoutingQueue,
     RoutingRule,
+    SupportCase,
 )
-from enterprise.services import configuration_fingerprint, record_audit
+from enterprise.services import (
+    configuration_fingerprint,
+    open_support_case,
+    record_asset_intervention,
+    record_audit,
+    register_asset,
+    replace_asset,
+    update_support_case,
+)
 from enterprise.vault import SecretVaultError, SecretVaultService, VaultUnavailableError
 
 
@@ -97,6 +120,16 @@ class HomeView(LoginRequiredMixin, TemplateView):
                 "audit_count": AuditEvent.objects.count(),
             }
         )
+        if self.request.user.has_perm("enterprise.view_support_data") or (
+            self.request.user.has_perm("enterprise.manage_support_data")
+        ):
+            context.update(
+                {
+                    "installation_count": CustomerInstallation.objects.count(),
+                    "asset_count": Asset.objects.count(),
+                    "case_count": SupportCase.objects.count(),
+                }
+            )
         return context
 
 
@@ -344,6 +377,273 @@ class AuditListView(LoginRequiredMixin, ListView):
     context_object_name = "events"
     queryset = AuditEvent.objects.all()
     paginate_by = 50
+
+
+class SupportReadMixin(LoginRequiredMixin, PermissionRequiredMixin):
+    permission_required = "enterprise.view_support_data"
+
+    def has_permission(self) -> bool:
+        return super().has_permission() or self.request.user.has_perm(
+            "enterprise.manage_support_data"
+        )
+
+
+class SupportManageMixin(LoginRequiredMixin, PermissionRequiredMixin):
+    permission_required = "enterprise.manage_support_data"
+
+    @method_decorator(sensitive_post_parameters())
+    def dispatch(
+        self,
+        request: HttpRequest,
+        *args: object,
+        **kwargs: object,
+    ) -> HttpResponse:
+        return super().dispatch(request, *args, **kwargs)
+
+
+class SupportCreateView(SupportManageMixin, CreateView):
+    audit_object_type = ""
+    success_url = reverse_lazy("inicio")
+
+    def form_valid(self, form: object) -> HttpResponse:
+        with transaction.atomic():
+            response = super().form_valid(form)
+            record_audit(
+                DjangoAuditRepository(),
+                actor=_audit_actor(self.request.user),
+                action="crear",
+                object_type=self.audit_object_type,
+                object_id=str(self.object.pk),
+            )
+        messages.success(self.request, "Registro guardado.")
+        return response
+
+
+class InstallationListView(SupportReadMixin, ListView):
+    model = CustomerInstallation
+    template_name = "enterprise/support_installations.html"
+    context_object_name = "installations"
+
+
+class InstallationDetailView(SupportReadMixin, DetailView):
+    model = CustomerInstallation
+    template_name = "enterprise/support_installation_detail.html"
+    context_object_name = "installation"
+
+    def get_queryset(self):
+        return CustomerInstallation.objects.prefetch_related("assets", "cases")
+
+
+class InstallationCreateView(SupportCreateView):
+    model = CustomerInstallation
+    form_class = CustomerInstallationForm
+    template_name = "enterprise/support_form.html"
+    audit_object_type = "instalación"
+    success_url = reverse_lazy("instalaciones")
+
+    def get_context_data(self, **kwargs: object) -> dict[str, object]:
+        context = super().get_context_data(**kwargs)
+        context["page_title"] = "Añadir instalación"
+        context["cancel_url"] = self.success_url
+        return context
+
+
+class AssetListView(SupportReadMixin, ListView):
+    model = Asset
+    template_name = "enterprise/support_assets.html"
+    context_object_name = "assets"
+    queryset = Asset.objects.select_related("installation")
+
+
+class AssetDetailView(SupportReadMixin, DetailView):
+    model = Asset
+    template_name = "enterprise/support_asset_detail.html"
+    context_object_name = "asset"
+
+    def get_queryset(self):
+        return Asset.objects.select_related("installation").prefetch_related(
+            "timeline__case",
+            "timeline__related_asset",
+        )
+
+
+class AssetCreateView(SupportCreateView):
+    model = Asset
+    form_class = AssetForm
+    template_name = "enterprise/support_form.html"
+    audit_object_type = "activo"
+    success_url = reverse_lazy("activos")
+
+    def form_valid(self, form: AssetForm) -> HttpResponse:
+        self.object = register_asset(
+            asset=form.save(commit=False),
+            actor=_audit_actor(self.request.user),
+        )
+        messages.success(self.request, "Activo registrado.")
+        return HttpResponseRedirect(self.get_success_url())
+
+    def get_context_data(self, **kwargs: object) -> dict[str, object]:
+        context = super().get_context_data(**kwargs)
+        context["page_title"] = "Añadir activo"
+        context["cancel_url"] = self.success_url
+        return context
+
+
+class SupportCaseListView(SupportReadMixin, ListView):
+    model = SupportCase
+    template_name = "enterprise/support_cases.html"
+    context_object_name = "cases"
+    queryset = SupportCase.objects.select_related(
+        "installation",
+        "asset",
+        "queue",
+    )
+
+
+class SupportCaseDetailView(SupportReadMixin, DetailView):
+    model = SupportCase
+    template_name = "enterprise/support_case_detail.html"
+    context_object_name = "case"
+
+    def get_queryset(self):
+        return SupportCase.objects.select_related(
+            "installation",
+            "asset",
+            "queue",
+        ).prefetch_related("timeline")
+
+
+class SupportCaseCreateView(SupportManageMixin, CreateView):
+    model = SupportCase
+    form_class = SupportCaseForm
+    template_name = "enterprise/support_form.html"
+
+    def get_context_data(self, **kwargs: object) -> dict[str, object]:
+        context = super().get_context_data(**kwargs)
+        context["page_title"] = "Abrir incidencia"
+        context["cancel_url"] = reverse_lazy("incidencias")
+        return context
+
+    def form_valid(self, form: SupportCaseForm) -> HttpResponse:
+        self.object = open_support_case(
+            case=form.save(commit=False),
+            actor=_audit_actor(self.request.user),
+        )
+        messages.success(self.request, "Incidencia registrada.")
+        return HttpResponseRedirect(
+            reverse("incidencia_detalle", kwargs={"pk": self.object.pk})
+        )
+
+
+class SupportCaseUpdateView(SupportManageMixin, FormView):
+    form_class = SupportCaseUpdateForm
+    template_name = "enterprise/support_form.html"
+
+    def get_case(self) -> SupportCase:
+        return SupportCase.objects.select_related("queue").get(pk=self.kwargs["pk"])
+
+    def get_initial(self) -> dict[str, object]:
+        case = self.get_case()
+        return {
+            "status": case.status,
+            "priority": case.priority,
+            "queue": case.queue_id,
+        }
+
+    def get_context_data(self, **kwargs: object) -> dict[str, object]:
+        context = super().get_context_data(**kwargs)
+        context["page_title"] = f"Actualizar incidencia INC-{self.kwargs['pk']}"
+        context["cancel_url"] = reverse(
+            "incidencia_detalle",
+            kwargs={"pk": self.kwargs["pk"]},
+        )
+        return context
+
+    def form_valid(self, form: SupportCaseUpdateForm) -> HttpResponse:
+        case = update_support_case(
+            case_id=self.kwargs["pk"],
+            status=form.cleaned_data["status"],
+            priority=form.cleaned_data["priority"],
+            queue=form.cleaned_data["queue"],
+            note=form.cleaned_data["note"],
+            actor=_audit_actor(self.request.user),
+        )
+        messages.success(self.request, "Incidencia actualizada.")
+        return HttpResponseRedirect(
+            reverse("incidencia_detalle", kwargs={"pk": case.pk})
+        )
+
+
+class AssetInterventionView(SupportManageMixin, FormView):
+    form_class = AssetInterventionForm
+    template_name = "enterprise/support_form.html"
+
+    def get_asset(self) -> Asset:
+        return Asset.objects.get(pk=self.kwargs["pk"])
+
+    def get_form_kwargs(self) -> dict[str, object]:
+        kwargs = super().get_form_kwargs()
+        kwargs["asset"] = self.get_asset()
+        return kwargs
+
+    def get_context_data(self, **kwargs: object) -> dict[str, object]:
+        context = super().get_context_data(**kwargs)
+        context["page_title"] = f"Registrar intervención · {self.get_asset().asset_tag}"
+        context["cancel_url"] = reverse("activo_detalle", kwargs={"pk": self.kwargs["pk"]})
+        return context
+
+    def form_valid(self, form: AssetInterventionForm) -> HttpResponse:
+        asset = record_asset_intervention(
+            asset_id=self.kwargs["pk"],
+            case_id=form.cleaned_data["case"].pk
+            if form.cleaned_data["case"]
+            else None,
+            status=form.cleaned_data["status"],
+            note=form.cleaned_data["note"],
+            actor=_audit_actor(self.request.user),
+        )
+        messages.success(self.request, "Intervención registrada.")
+        return HttpResponseRedirect(
+            reverse("activo_detalle", kwargs={"pk": asset.pk})
+        )
+
+
+class AssetReplacementView(SupportManageMixin, FormView):
+    form_class = AssetReplacementForm
+    template_name = "enterprise/support_form.html"
+
+    def get_old_asset(self) -> Asset:
+        return Asset.objects.get(pk=self.kwargs["pk"])
+
+    def get_form_kwargs(self) -> dict[str, object]:
+        kwargs = super().get_form_kwargs()
+        kwargs["old_asset"] = self.get_old_asset()
+        return kwargs
+
+    def get_context_data(self, **kwargs: object) -> dict[str, object]:
+        context = super().get_context_data(**kwargs)
+        context["page_title"] = f"Sustituir activo · {self.get_old_asset().asset_tag}"
+        context["cancel_url"] = reverse("activo_detalle", kwargs={"pk": self.kwargs["pk"]})
+        return context
+
+    def form_valid(self, form: AssetReplacementForm) -> HttpResponse:
+        replacement = replace_asset(
+            old_asset_id=self.kwargs["pk"],
+            case_id=form.cleaned_data["case"].pk,
+            asset_tag=form.cleaned_data["asset_tag"],
+            name=form.cleaned_data["name"],
+            manufacturer_model=form.cleaned_data["manufacturer_model"],
+            serial_number=form.cleaned_data["serial_number"],
+            note=form.cleaned_data["note"],
+            actor=_audit_actor(self.request.user),
+        )
+        messages.success(self.request, "Sustitución registrada.")
+        return HttpResponseRedirect(
+            reverse(
+                "activo_detalle",
+                kwargs={"pk": replacement.old_asset_id},
+            )
+        )
 
 
 def get_secret_vault() -> SecretVaultService:

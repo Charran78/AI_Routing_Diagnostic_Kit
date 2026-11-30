@@ -15,6 +15,11 @@
         <a href="{% url 'departamentos' %}">Departamentos</a>
         <a href="{% url 'colas' %}">Colas</a>
         <a href="{% url 'reglas' %}">Reglas</a>
+        {% if perms.enterprise.view_support_data or perms.enterprise.manage_support_data %}
+          <a href="{% url 'instalaciones' %}">Instalaciones</a>
+          <a href="{% url 'activos' %}">Activos</a>
+          <a href="{% url 'incidencias' %}">Incidencias</a>
+        {% endif %}
         <a href="{% url 'simulacion' %}">Simulación</a>
         <a href="{% url 'golden_set' %}">Golden Set</a>
         <a href="{% url 'auditoria' %}">Auditoría</a>

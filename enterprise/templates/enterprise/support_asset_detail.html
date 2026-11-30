@@ -1,0 +1,37 @@
+{% extends "enterprise/base.html" %}
+{% load tz %}
+{% block title %}{{ asset.asset_tag }}{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <div><h1>{{ asset.asset_tag }} — {{ asset.name }}</h1><p>{{ asset.installation }} · {{ asset.get_status_display }}</p></div>
+    {% if perms.enterprise.manage_support_data %}
+      <div class="actions">
+        <a class="button" href="{% url 'activo_intervencion' asset.pk %}">Registrar intervención</a>
+        {% if asset.status != "replaced" and asset.status != "retired" %}<a class="button secondary" href="{% url 'activo_sustituir' asset.pk %}">Sustituir activo</a>{% endif %}
+      </div>
+    {% endif %}
+  </div>
+  <section class="panel">
+    <h2>Ficha</h2>
+    <dl>
+      <dt>Instalación</dt><dd><a href="{% url 'instalacion_detalle' asset.installation_id %}">{{ asset.installation }}</a></dd>
+      <dt>Fabricante/modelo</dt><dd>{{ asset.manufacturer_model|default:"—" }}</dd>
+      <dt>Número de serie</dt><dd>{{ asset.serial_number|default:"—" }}</dd>
+    </dl>
+  </section>
+  <section class="panel">
+    <h2>Cronología append-only (UTC)</h2>
+    <ol>
+      {% for event in asset.timeline.all %}
+        <li>
+          <strong>{{ event.get_event_type_display }}</strong>
+          {% timezone "UTC" %}<time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:"Y-m-d H:i:s T" }}</time>{% endtimezone %}
+          <p>{{ event.note|linebreaksbr }}</p>
+          {% if event.case %}<p><a href="{% url 'incidencia_detalle' event.case_id %}">INC-{{ event.case_id }} — {{ event.case.summary }}</a></p>{% endif %}
+          {% if event.related_asset %}<p>Activo relacionado: <a href="{% url 'activo_detalle' event.related_asset_id %}">{{ event.related_asset.asset_tag }} — {{ event.related_asset.name }}</a></p>{% endif %}
+          <small>Actor interno: {{ event.actor }}</small>
+        </li>
+      {% empty %}<li>No hay eventos registrados.</li>{% endfor %}
+    </ol>
+  </section>
+{% endblock %}

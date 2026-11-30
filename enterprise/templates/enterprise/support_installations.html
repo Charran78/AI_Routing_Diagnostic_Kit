@@ -1,0 +1,23 @@
+{% extends "enterprise/base.html" %}
+{% block title %}Instalaciones{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <div><h1>Instalaciones</h1><p>Instalaciones de cliente registradas localmente.</p></div>
+    {% if perms.enterprise.manage_support_data %}<a class="button" href="{% url 'instalacion_nueva' %}">Añadir instalación</a>{% endif %}
+  </div>
+  <div class="panel table-wrap">
+    <table>
+      <thead><tr><th>Cliente</th><th>Instalación</th><th>Ubicación</th><th></th></tr></thead>
+      <tbody>
+        {% for installation in installations %}
+          <tr>
+            <td>{{ installation.customer_name }}</td>
+            <td><a href="{% url 'instalacion_detalle' installation.pk %}">{{ installation.name }}</a></td>
+            <td>{{ installation.location|default:"—" }}</td>
+            <td><a href="{% url 'instalacion_detalle' installation.pk %}">Ver detalle</a></td>
+          </tr>
+        {% empty %}<tr><td colspan="4">Todavía no hay instalaciones.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}

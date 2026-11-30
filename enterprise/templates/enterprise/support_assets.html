@@ -1,0 +1,23 @@
+{% extends "enterprise/base.html" %}
+{% block title %}Activos{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <div><h1>Activos</h1><p>Inventario local y trazabilidad operativa.</p></div>
+    {% if perms.enterprise.manage_support_data %}<a class="button" href="{% url 'activo_nuevo' %}">Añadir activo</a>{% endif %}
+  </div>
+  <div class="panel table-wrap">
+    <table>
+      <thead><tr><th>Identificador</th><th>Activo</th><th>Instalación</th><th>Estado</th></tr></thead>
+      <tbody>
+        {% for asset in assets %}
+          <tr>
+            <td><a href="{% url 'activo_detalle' asset.pk %}">{{ asset.asset_tag }}</a></td>
+            <td>{{ asset.name }}</td>
+            <td><a href="{% url 'instalacion_detalle' asset.installation_id %}">{{ asset.installation }}</a></td>
+            <td>{{ asset.get_status_display }}</td>
+          </tr>
+        {% empty %}<tr><td colspan="4">Todavía no hay activos.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}
