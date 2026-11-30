@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from enterprise.forms import QueueForm, RuleForm
-from enterprise.models import AuditEvent, Department, RoutingQueue
+from enterprise.models import AuditEvent, Department, RoutingQueue, RoutingRule
 
 
 class EnterpriseWebTests(TestCase):
@@ -87,6 +87,53 @@ class EnterpriseWebTests(TestCase):
                 }
             ).is_valid()
         )
+
+    def test_rule_form_help_and_combined_rule_simulation(self):
+        form_response = self.client.get(reverse("regla_nueva"))
+        self.assertContains(form_response, "Asunto + contenido")
+        self.assertContains(form_response, "alternativas OR literales")
+        self.assertContains(form_response, "no en el remitente ni en las cabeceras")
+
+        queue = RoutingQueue.objects.get(slug="facturacion")
+        create_response = self.client.post(
+            reverse("regla_nueva"),
+            {
+                "name": "Incidencias urgentes",
+                "match_field": "subject_body",
+                "match_value": "urgente, caída del servicio",
+                "queue": queue.pk,
+                "priority": 1,
+                "active": "on",
+            },
+        )
+
+        self.assertRedirects(create_response, reverse("reglas"))
+        rule = RoutingRule.objects.get(name="Incidencias urgentes")
+        self.assertEqual(rule.match_field, "subject_body")
+        self.assertEqual(rule.match_value, "urgente, caída del servicio")
+
+        sender_only_response = self.client.post(
+            reverse("simulacion"),
+            {
+                "sender": "urgente@example.test",
+                "subject": "Consulta",
+                "body": "Sin coincidencias",
+            },
+        )
+        self.assertContains(
+            sender_only_response,
+            "Ninguna regla coincidió; no se asignó una cola.",
+        )
+
+        body_response = self.client.post(
+            reverse("simulacion"),
+            {
+                "sender": "persona@example.test",
+                "subject": "Consulta",
+                "body": "La CAÍDA del servicio requiere atención.",
+            },
+        )
+        self.assertContains(body_response, "Facturación")
 
     def test_decision_audit_contains_only_redacted_identifiers(self):
         queue = RoutingQueue.objects.get(slug="facturacion")

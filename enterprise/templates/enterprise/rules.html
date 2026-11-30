@@ -2,7 +2,7 @@
 {% block title %}Reglas{% endblock %}
 {% block content %}
   <div class="page-heading">
-    <div><h1>Reglas declarativas</h1><p>Coincidencia literal sin distinguir mayúsculas. Menor prioridad se evalúa primero.</p></div>
+    <div><h1>Reglas declarativas</h1><p>Las frases separadas por comas son alternativas: basta con que coincida una. La prioridad menor se evalúa primero. «Asunto + contenido» no incluye el remitente ni las cabeceras.</p></div>
     <a class="button" href="{% url 'regla_nueva' %}">Añadir regla</a>
   </div>
   <div class="panel table-wrap">

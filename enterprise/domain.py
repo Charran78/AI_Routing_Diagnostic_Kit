@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 
-MatchField = Literal["subject", "sender", "body"]
+MatchField = Literal["subject", "sender", "body", "subject_body"]
 ALLOWED_URGENCIES = {"baja", "media", "alta", "critica"}
 ALLOWED_SECURITY_RISKS = {"ninguno", "bajo", "medio", "alto"}
 MAX_GOLDEN_CASES = 500
@@ -69,12 +69,25 @@ def evaluate_rules(
 
     for rule in sorted(rules, key=lambda item: (item.priority, item.id)):
         queue = active_queues.get(rule.queue_id)
+        terms = tuple(
+            term.strip().casefold()
+            for term in rule.match_value.split(",")
+            if term.strip()
+        )
+        fields = (
+            ("subject", "body")
+            if rule.match_field == "subject_body"
+            else (rule.match_field,)
+        )
         if (
             rule.active
             and queue is not None
-            and rule.match_field in values
-            and rule.match_value.strip()
-            and rule.match_value.casefold() in values[rule.match_field]
+            and terms
+            and any(
+                field in values
+                and any(term in values[field] for term in terms)
+                for field in fields
+            )
         ):
             return RoutingDecision(
                 queue_id=queue.id,

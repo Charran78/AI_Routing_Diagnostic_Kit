@@ -27,6 +27,17 @@ class RuleForm(forms.ModelForm):
     class Meta:
         model = RoutingRule
         fields = ("name", "match_field", "match_value", "queue", "priority", "active")
+        help_texts = {
+            "match_field": (
+                "«Asunto + contenido» busca en esos dos campos, no en el "
+                "remitente ni en las cabeceras."
+            ),
+            "match_value": (
+                "Escribe una o varias frases separadas por comas; se evalúan "
+                "como alternativas OR literales sin distinguir mayúsculas. "
+                "Los espacios alrededor y las frases vacías se ignoran."
+            ),
+        }
 
 
 class DecisionForm(forms.Form):

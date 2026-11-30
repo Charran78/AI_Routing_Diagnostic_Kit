@@ -44,6 +44,7 @@ class RoutingRule(models.Model):
         SUBJECT = "subject", "Asunto"
         SENDER = "sender", "Remitente"
         BODY = "body", "Contenido (se evalúa sin guardar)"
+        SUBJECT_BODY = "subject_body", "Asunto + contenido"
 
     name = models.CharField("nombre", max_length=100)
     match_field = models.CharField(
