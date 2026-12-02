@@ -17,6 +17,8 @@ enterprise/
 manage.py
 03_documentacion/
   architecture_md.md
+  contract.md
+  roadmap.md
   Local Gatekeeper — Routing de IA en entornos regulados_ES.pdf
   Local Gatekeeper — AI Routing in Regulated Environments_EN.pdf
 .env.example
@@ -60,7 +62,7 @@ Variables disponibles:
 
 | Variable | Valor de ejemplo | Uso |
 | --- | --- | --- |
-| `OLLAMA_BASE_URL` | `http://localhost:11434` | Dirección local de Ollama. |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Endpoint Ollama del CLI; Enterprise solo acepta `localhost` literal o una IP loopback. |
 | `OLLAMA_MODEL` | `qwen2.5:1.5b` | Modelo Ollama utilizado para inferencia. |
 | `OLLAMA_TIMEOUT` | `120` | Tiempo máximo de espera, en segundos. |
 | `CONFIDENCE_THRESHOLD` | `65` | Umbral de confianza usado por las reglas de escalado internas. |
@@ -106,8 +108,8 @@ python -m unittest discover -s 02_clasificador -p "test_*.py"
 
 ## Alcance y límites
 
-- No hay integración con proveedores cloud: `cloud_escalado` es una etiqueta de ruta en el resultado, no una llamada a un proveedor. Por defecto Ollama usa `http://localhost:11434`; si cambias `OLLAMA_BASE_URL` por un servidor remoto, el clasificador enviará solicitudes a ese endpoint. Verifica quién lo opera y sus condiciones de tratamiento antes de procesar datos.
-- La detección de PII usa patrones regex para DNI/NIE, IBAN, tarjetas y teléfonos; no es una detección exhaustiva. Detectar PII no la anonimiza ni la elimina. Cuando se necesita inferencia, el prompt de Ollama incluye el canal, el asunto y hasta los primeros 800 caracteres del cuerpo; el remitente, `Reply-To` y las cabeceras se usan localmente, pero no se incluyen en ese prompt. No envíes datos reales a un endpoint remoto basándote en esta detección.
+- No hay integración con proveedores cloud: `cloud_escalado` es una etiqueta de ruta en el resultado, no una llamada a un proveedor. **Esta advertencia sobre endpoints remotos aplica al CLI:** si cambias `OLLAMA_BASE_URL` por un servidor remoto, el CLI enviará solicitudes a ese endpoint; verifica quién lo opera y sus condiciones antes de procesar datos. **Suite Enterprise tiene un límite distinto:** rechaza cualquier `OLLAMA_BASE_URL` que no use `localhost` literal o una IP loopback, así que no envía solicitudes a endpoints remotos.
+- La detección de PII usa patrones regex para DNI/NIE, IBAN, tarjetas y teléfonos; no es una detección exhaustiva. Detectar PII no la anonimiza ni la elimina. En el CLI, el prompt de Ollama incluye canal, asunto y hasta los primeros 800 caracteres del cuerpo; remitente, `Reply-To` y cabeceras se usan localmente, pero no se incluyen. No envíes datos reales del CLI a un endpoint remoto basándote en esta detección. Enterprise limita Ollama a loopback y aplica sus propios guardrails; tampoco anonimiza el contenido.
 - El coste del informe es una estimación calculada con constantes de precios, tokens medios y coste local amortizado definidos en `01_harness/eval_harness.py`; no es una cotización ni una medición de facturación real.
 - `01_harness/golden_set.jsonl` contiene casos usados como entradas de inferencia y para calcular métricas de evaluación. No se usa para entrenar el modelo ni como ejemplos few-shot del prompt.
 - Las métricas describen la ejecución evaluada y no garantizan resultados de producción.
@@ -117,14 +119,26 @@ python -m unittest discover -s 02_clasificador -p "test_*.py"
 
 El modo `--live` no guarda una copia íntegra del correo, pero sí crea una huella SHA-256 derivada del asunto, cuerpo, cabeceras y `Reply-To`, y almacena el resultado de clasificación en `gatekeeper_cache.db`. El resultado puede incluir un resumen generado que reproduzca información del correo. `results.jsonl` también contiene los resultados exportados y se sobrescribe en cada ejecución. La caché no tiene caducidad ni existe todavía un flujo de borrado o retención desde la aplicación; protege estos archivos y sus copias de seguridad como datos potencialmente sensibles y define un proceso de eliminación en el host.
 
-El contenido del mensaje se procesa en memoria durante la ejecución. En el camino de inferencia, el asunto y hasta 800 caracteres del cuerpo se envían al endpoint configurado en `OLLAMA_BASE_URL`; con la configuración predeterminada ese endpoint es local. La etiqueta `cloud_escalado` no envía datos a la nube. Ni el detector regex ni el flujo actual anonimizan correos.
+El contenido del mensaje se procesa en memoria durante la ejecución. En el camino de inferencia del **CLI**, el asunto y hasta 800 caracteres del cuerpo se envían al endpoint configurado en `OLLAMA_BASE_URL`; con la configuración predeterminada ese endpoint es local. La etiqueta `cloud_escalado` no envía datos a la nube. Ni el detector regex ni el flujo actual anonimizan correos.
 
 El código del kit indica licencia MIT en [license.md](license.md).
 La idea inicial del clasificador v0.1 se inspiró en la publicación *AI model Routing* de Adi Agrawal. El documento fuente no se incluye en el repositorio.
 
 ## Suite Enterprise (fase local)
 
-La aplicación Django está aislada bajo `enterprise/`; no reemplaza el CLI, el clasificador, el Golden Set existente ni sus scripts. Esta es una fase inicial de configuración y simulación, no una suite operativa completa. Usa SQLite local (`enterprise/local.sqlite3`) por defecto y no configura buzones ni integra proveedores.
+La aplicación Django está aislada bajo `enterprise/`; no reemplaza el CLI, el clasificador, el Golden Set existente ni sus scripts. Esta es una fase inicial de configuración y simulación local (incluyendo consulta opcional a Ollama en `/simulacion/`), no una suite operativa completa. Usa SQLite local (`enterprise/local.sqlite3`) por defecto y no configura buzones ni integra proveedores cloud ni despacho.
+
+El [contrato del proyecto](03_documentacion/contract.md) fija los límites de producto, privacidad y calidad. El [roadmap de Enterprise](03_documentacion/roadmap.md) describe las fases propuestas y sus criterios de salida; no representa capacidades ya implementadas.
+
+### Evolución prevista del flujo Enterprise
+
+La dirección de producto aprobada es evolucionar hacia un flujo de **evaluación, expediente, clasificación, revisión humana y entrega trazable**. Esto describe el alcance objetivo; no significa que la Suite Enterprise ya ingiera buzones, conserve correos originales, gestione casos HITL ni envíe mensajes.
+
+El expediente interno, identificado por un `case_id` estable, será la fuente de verdad para vincular el mensaje o su referencia, las decisiones de clasificación, las versiones de respuesta, las aprobaciones y los intentos de entrega. Una cola recibirá una entrega vinculada al expediente (por ejemplo, un `.eml` con manifiesto JSON o un enlace seguro, según se decida); el reenvío no será el mecanismo de seguimiento. Los reintentos deberán ser idempotentes y los resultados ambiguos requerirán reconciliación antes de repetir un envío.
+
+Las respuestas asistidas serán borradores versionados que una persona podrá revisar y aprobar antes del envío. Para mensajes reales, cualquier generación con modelo tendrá que ejecutarse localmente; no se enviará el contenido a inferencia cloud. Editar el borrador o el destinatario invalidará su aprobación previa. Al cerrar un caso, toggles independientes podrán ofrecer propuestas para el Golden Set o para nuevas reglas; ninguna propuesta se añadirá ni activará automáticamente. La automatización de respuestas queda fuera de esta etapa.
+
+Antes de conectar buzones reales se debe decidir si el original se conserva en un almacén protegido o se referencia desde el buzón, además de permisos de lectura, cifrado, retención, borrado y recuperación. El contenido original, las respuestas y los resúmenes pueden contener datos personales: no deben copiarse a auditoría, logs ni Golden Set sin revisión y minimización. Ningún correo real se enviará a inferencia cloud.
 
 Con las dependencias del proyecto instaladas, desde la raíz:
 
@@ -134,13 +148,38 @@ python manage.py createsuperuser
 python manage.py runserver 127.0.0.1:8000
 ```
 
-Abre `http://127.0.0.1:8000/`. La aplicación requiere iniciar sesión; no hay registro público ni configuración multi-tenant. En modo local genera una clave aleatoria solo para el proceso si no se define `DJANGO_SECRET_KEY`, por lo que las sesiones se invalidan al reiniciar y las huellas HMAC de configuración no se pueden comparar entre ejecuciones. Para conservar trazabilidad entre reinicios, guarda la clave fuera del repositorio e inyéctala al proceso como variable de entorno. La aplicación no lee `DJANGO_SECRET_KEY` desde la bóveda de credenciales. En un despliegue, define `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` mediante el gestor seguro del entorno y `DJANGO_ALLOWED_HOSTS`; configura HTTPS antes de exponerlo. La configuración de producción falla al arrancar si no se proporciona una lista explícita de hosts. No guardes secretos en el repositorio ni en `.env.example`. `DJANGO_DB_PATH` permite indicar otra ruta SQLite.
+Abre `http://127.0.0.1:8000/` (en Windows, si `venv/` está en la raíz del proyecto y `StatReloader` retrasa el arranque, usa `venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000 --noreload`). La aplicación requiere iniciar sesión; no hay registro público ni configuración multi-tenant. En modo local genera una clave aleatoria solo para el proceso si no se define `DJANGO_SECRET_KEY`, por lo que las sesiones se invalidan al reiniciar y las huellas HMAC de configuración no se pueden comparar entre ejecuciones. Para conservar trazabilidad entre reinicios, guarda la clave fuera del repositorio e inyéctala al proceso como variable de entorno. La aplicación no lee `DJANGO_SECRET_KEY` desde la bóveda de credenciales. En un despliegue, define `DJANGO_DEBUG=0`, `DJANGO_SECRET_KEY` mediante el gestor seguro del entorno y `DJANGO_ALLOWED_HOSTS`; configura HTTPS antes de exponerlo. La configuración de producción falla al arrancar si no se proporciona una lista explícita de hosts. No guardes secretos en el repositorio ni en `.env.example`. `DJANGO_DB_PATH` permite indicar otra ruta SQLite.
 
 Las migraciones crean departamentos, colas y una regla de ejemplo. Todas las páginas de configuración, simulación, carga del Golden Set y auditoría requieren iniciar sesión, pero todavía no hay roles diferenciados: cualquier usuario autenticado puede acceder a ellas. La bóveda exige además el permiso `enterprise.manage_secret_vault` (incluido para superusuarios). No hay una pantalla de alta o gestión de usuarios; no crees cuentas para personas no autorizadas ni expongas esta fase como servicio compartido.
 
-Departamentos, colas/destinos y reglas son configurables desde la UI. La simulación evalúa reglas en orden de prioridad ascendente (el número menor se evalúa primero) y compara frases literales sin distinguir mayúsculas. El alcance puede ser **Asunto**, **Contenido**, **Remitente** o **Asunto + contenido**; este último busca exclusivamente en el asunto y el cuerpo, nunca en el remitente ni en las cabeceras. En `contiene`, se pueden indicar varias frases separadas por comas: cualquiera de ellas basta para coincidir (OR). Se eliminan los espacios alrededor de cada frase, las entradas vacías se ignoran y una lista sin frases no coincide. Estas comparaciones se realizan en memoria, sin guardar el texto ni llamar a inferencia; las reglas persistidas con los alcances existentes siguen siendo válidas. La carga Golden Set se limita durante la recepción y valida JSONL UTF-8 (máximo 2 MiB y 500 casos) con `id` y el objeto `expected` (`cola_destino`, `urgencia`, `corte_servicio`, `contiene_pii`, `riesgo_seguridad`); los casos opcionales `canal`, `from`, `reply_to`, `subject`, `body` y `headers` se validan cuando están presentes. El fichero no se persiste ni se envía a modelos o servicios cloud.
+Departamentos, colas/destinos y reglas son configurables desde la UI. La simulación (`/simulacion/`) ejecuta el flujo local **Gatekeeper** (`evaluate_gatekeeper`) para solicitudes de canal `email` o `llamada` (transcripción de texto; todavía no hay ingesta de audio ni STT):
 
-El ledger registra un identificador interno del operador (no su nombre/correo), fecha, acción, tipo e identificador del objeto, además de huellas HMAC de configuración. Usa una `DJANGO_SECRET_KEY` estable y guardada fuera del repo para poder comparar huellas entre reinicios; rotarla cambia la referencia de huella. La aplicación bloquea actualizaciones y borrados del ledger; esto no protege frente a quien pueda editar directamente el fichero SQLite. Los destinos de correo son configuración almacenada localmente, no una integración: despachar una cola a un destino requiere una fase posterior explícita. Hasta entonces no hay lectura de cuentas Gmail, conexión de proveedores, inferencia ni envío de correo.
+1. Detecta de forma determinista PII (`dni_nie`, `iban`, `tarjeta`, `telefono_es`), señales técnicas de seguridad (`SPF`/`DMARC` simulados, discrepancia `From` vs `Reply-To`, enlaces a IP directa) y menciones o negaciones explícitas de corte de servicio.
+2. Si no hay riesgo de seguridad ni corte, evalúa las reglas activas en orden de prioridad ascendente (el número menor se evalúa primero) comparando frases literales sin distinguir mayúsculas (`Asunto`, `Contenido`, `Remitente` o `Asunto + contenido`; este último busca exclusivamente en el asunto y el cuerpo, nunca en el remitente ni en las cabeceras; en `contiene`, varias frases separadas por comas actúan como OR). Si coincide una regla, resuelve como `regla_local` sin llamar a ningún modelo.
+3. Si ninguna regla coincide y está marcada la opción **Consultar SLM local (Ollama)**, invoca `OllamaLocalClassifier` (`OLLAMA_BASE_URL` acepta solo `localhost` literal o IP loopback, con HTTP(S), sin credenciales; se desactivan proxies de entorno y redirecciones). Envía únicamente canal, asunto y los primeros 800 caracteres del cuerpo, nunca remitente ni `Reply-To`.
+4. Aplica guardrails finales: ante corte de servicio o riesgo alto siempre, y ante riesgo medio cuando la política así lo configura, JSON incompleto/inválido o indisponibilidad de Ollama, falla de forma segura derivando a `revision_humana`; si la confianza queda por debajo del umbral (`65` por defecto) sin PII ni riesgo, etiqueta `cloud_necesario` pero detiene la solicitud en el límite local para revisión humana sin transmitir datos fuera. Con `require_human_on_pii` activada, la PII detectada fuerza revisión humana antes de invocar el SLM; desactivada, Ollama loopback puede clasificar el asunto y hasta 800 caracteres originales del cuerpo, incluida PII. En ambos casos PII bloquea cualquier salida a cloud (`cloud_blocked`).
+
+La simulación distingue explícitamente la ruta propuesta de la acción ejecutada (`simulacion`) y no guarda el contenido del mensaje ni envía correos. El SLM recibe solo canal, asunto y cuerpo (hasta 800 caracteres); remitente y `Reply-To` no forman parte de su entrada. Usa datos sintéticos o expresamente autorizados: la política desactivada no constituye autorización para datos reales. Texto y valores de PII no se guardan en auditoría, logs ni informes de la aplicación. Loopback no controla los logs, volcados, retención o seguridad del proceso Ollama ni del host: verifica su configuración antes de tratar datos reales. Las reglas persistidas con los alcances existentes siguen siendo válidas. La carga Golden Set se limita durante la recepción y valida JSONL UTF-8 (máximo 2 MiB y 500 casos) con `id` y el objeto `expected` (`cola_destino`, `urgencia`, `corte_servicio`, `contiene_pii`, `riesgo_seguridad`); `expected.route` admite las cuatro rutas del Gatekeeper y ya está adjudicado para los 12 casos del Golden Set incluido. En otros conjuntos sigue siendo opcional. Los casos opcionales `canal`, `from`, `reply_to`, `subject`, `body` y `headers` se validan cuando están presentes. El fichero no se persiste ni se envía a modelos o servicios cloud. La primera etapa de evaluación por lotes se ejecuta solo desde el comando local siguiente; no hay evaluación por lotes en la UI. Consulta la [adjudicación y matriz de rutas](03_documentacion/route_labels_review.md).
+
+### Evaluación local del Golden Set
+
+La Fase 2 está en progreso por etapas. Este primer incremento evalúa el Golden Set contra el snapshot actual de colas, reglas y política; Ollama loopback es opcional. Usa únicamente conjuntos sintéticos o expresamente autorizados. El comando no lee buzones ni correos reales por sí mismo, no llama a proveedores cloud y no sincroniza solicitudes web.
+
+```bash
+python manage.py evaluate_golden_set --input 01_harness/golden_set.jsonl
+# Inferencia Ollama local opcional:
+python manage.py evaluate_golden_set --input 01_harness/golden_set.jsonl --use-slm
+# Elegir una ruta explícita fuera del repositorio:
+python manage.py evaluate_golden_set --input 01_harness/golden_set.jsonl --output "C:\Users\me\Documents\golden-evaluation.json"
+```
+
+El informe JSON versionado se guarda por defecto bajo el directorio de estado local del usuario (fuera del repositorio); admite como máximo 2 MiB y 500 casos. Rechaza datasets inválidos antes de crear el informe, no sobrescribe archivos y rechaza rutas de red, incluidas unidades mapeadas, y rutas dentro del repositorio. Incluye IDs secuenciales seudónimos, huellas HMAC-SHA-256 del dataset y la configuración, huella SHA-256 del código, distribución y escalados por motivo permitido, métricas por clase y latencia observada alrededor de `evaluate_gatekeeper` (media, mediana y p95 por rango nearest-rank). La matriz de ruta y sus métricas usan solo casos con `expected.route`. Clases sin soporte y métricas sin denominador se marcan explícitamente como no disponibles. Tokens y costes quedan como no disponibles; no se inventan umbrales de negocio, costes ni uso de tokens. No incluye textos, remitentes, resúmenes ni IDs originales.
+
+Las huellas identifican el dataset, el código y la configuración sin copiar las reglas, cuyos patrones podrían contener información sensible; se calculan con la clave `DJANGO_SECRET_KEY`, que debe mantenerse estable para comparar ejecuciones. Para repetir una evaluación hay que conservar el mismo dataset y volver a aplicar la configuración cuya huella HMAC coincida. Al usar Ollama se guarda el nombre configurado, pero esta primera versión no obtiene un digest inmutable del artefacto del modelo, por lo que el nombre no garantiza por sí solo una réplica exacta.
+
+Este comando es un harness separado de la UI y del CLI/harness existente (`01_harness/` y `02_clasificador/`). El comparador cloud permanece pendiente: solo podrá habilitarse como opt-in para datos sintéticos o conjuntos autorizados después de aprobar proveedor y tratamiento; no se enviarán correos reales a inferencia cloud.
+
+El ledger registra un identificador interno del operador (no su nombre/correo), fecha, acción, tipo e identificador del objeto, huellas HMAC de configuración y metadatos no sensibles de la simulación (`channel`, `route_outcome`, `contains_pii`, `security_risk`, `service_outage`, `human_review_required`, `cloud_blocked`), sin guardar textos ni resúmenes. Usa una `DJANGO_SECRET_KEY` estable y guardada fuera del repo para poder comparar huellas entre reinicios; rotarla cambia la referencia de huella. La aplicación bloquea actualizaciones y borrados del ledger; esto no protege frente a quien pueda editar directamente el fichero SQLite. Los destinos de correo son configuración almacenada localmente, no una integración: despachar una cola a un destino requiere una fase posterior explícita. Hasta entonces no hay lectura de cuentas Gmail/IMAP desde Enterprise, inferencia cloud, evaluación por lotes en UI ni envío de correo.
 
 ### Bóveda de credenciales
 

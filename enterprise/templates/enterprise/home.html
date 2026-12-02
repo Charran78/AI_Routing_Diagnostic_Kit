@@ -2,7 +2,7 @@
 {% block title %}Inicio{% endblock %}
 {% block content %}
   <h1>Suite Enterprise</h1>
-  <p class="lead">Configuración local de reglas y trazabilidad. Esta versión no envía correo ni ejecuta inferencia.</p>
+  <p class="lead">Configuración local de reglas y trazabilidad. La simulación puede consultar inferencia local opcional de Ollama; no envía correo.</p>
   <div class="cards">
     <a class="panel card" href="{% url 'departamentos' %}"><strong>{{ department_count }}</strong><span>Departamentos</span></a>
     <a class="panel card" href="{% url 'colas' %}"><strong>{{ queue_count }}</strong><span>Colas y destinos</span></a>

@@ -1,3 +1,4 @@
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from enterprise.services import AuditEntry
@@ -70,6 +71,34 @@ class RoutingRule(models.Model):
 
     def __str__(self) -> str:
         return self.name
+
+
+class RoutingPolicy(models.Model):
+    confidence_threshold = models.PositiveSmallIntegerField(
+        "umbral de confianza (%)",
+        default=65,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+    )
+    require_human_on_pii = models.BooleanField(
+        "exigir revisión humana ante cualquier PII",
+        default=False,
+    )
+    require_human_on_medium_security = models.BooleanField(
+        "escalar riesgo de seguridad medio a revisión humana",
+        default=True,
+    )
+
+    class Meta:
+        verbose_name = "política de decisión"
+        verbose_name_plural = "políticas de decisión"
+
+    @classmethod
+    def get_solo(cls) -> "RoutingPolicy":
+        policy, _ = cls.objects.get_or_create(pk=1)
+        return policy
+
+    def __str__(self) -> str:
+        return f"Política local (umbral {self.confidence_threshold}%)"
 
 
 class AppendOnlyQuerySet(models.QuerySet):

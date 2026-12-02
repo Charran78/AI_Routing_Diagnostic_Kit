@@ -30,6 +30,16 @@ SAFE_SNAPSHOT_FIELDS = {
     "configuration_fingerprint",
     "secret_service",
     "configured",
+    "channel",
+    "route_outcome",
+    "contains_pii",
+    "security_risk",
+    "service_outage",
+    "human_review_required",
+    "cloud_blocked",
+    "confidence_threshold",
+    "require_human_on_pii",
+    "require_human_on_medium_security",
 }
 
 

@@ -1,29 +1,58 @@
 {% extends "enterprise/base.html" %}
-{% block title %}Simulación local{% endblock %}
+{% block title %}Simulación Gatekeeper{% endblock %}
 {% block content %}
   <section class="panel">
-    <h1>Simulación local</h1>
-    <p>Evalúa las reglas activas en este formulario. El contenido no se guarda y no se llama a modelos ni servicios externos.</p>
-    <p class="notice">No pegues información sensible. La auditoría registra solo los identificadores de la regla y la cola seleccionadas.</p>
+    <h1>Simulación local (Gatekeeper)</h1>
+    <p>Evalúa reglas activas, detección de PII/seguridad y opcionalmente el SLM local (Ollama). El contenido no se guarda ni se envía a proveedores cloud.</p>
+    <p class="notice">Usa datos sintéticos o expresamente autorizados. Si la política no exige revisión humana por PII, Ollama en loopback puede recibir el asunto y hasta 800 caracteres del cuerpo original, incluida PII; no hay anonimización previa y remitente y Reply-To se excluyen. La PII siempre bloquea la salida a cloud. Loopback limita el destino, pero no controla los logs, volcados ni la retención de Ollama o del host. La auditoría registra solo metadatos y banderas de riesgo.</p>
     <form method="post">
       {% csrf_token %}
       {{ form.as_p }}
-      <button type="submit">Evaluar reglas</button>
+      <button type="submit">Evaluar solicitud</button>
     </form>
   </section>
   {% if decision %}
     <section class="panel" aria-live="polite">
-      <h2>Resultado</h2>
+      <h2>Resultado de evaluación</h2>
+      <p><strong>Ruta propuesta:</strong> {{ route_label }}</p>
+      <p><strong>Acción ejecutada:</strong> {{ decision.action_executed }} (ningún mensaje enviado ni transmitido fuera)</p>
       {% if target %}
         <p>Cola: <strong>{{ target.name }}</strong> ({{ target.department.name }})</p>
-        <p>Regla: {{ decision.rule_name }}</p>
+        {% if decision.rule_name %}
+          <p>Regla: {{ decision.rule_name }}</p>
+        {% endif %}
         {% if target.email_destination %}
           <p>Destino configurado: {{ target.email_destination }}</p>
         {% else %}
           <p>La cola todavía no tiene destino configurado.</p>
         {% endif %}
+      {% elif decision.human_review_required and decision.queue_slug == "escalado_humano_inmediato" %}
+        <p>Cola sugerida: <strong>Escalado humano inmediato</strong> (revisión prioritaria).</p>
       {% else %}
         <p>Ninguna regla coincidió; no se asignó una cola.</p>
+      {% endif %}
+
+      <ul>
+        <li><strong>Revisión humana requerida:</strong> {% if decision.human_review_required %}Sí{% else %}No{% endif %}</li>
+        <li><strong>Salida a cloud bloqueada:</strong> {% if decision.cloud_blocked %}Sí{% else %}No{% endif %}</li>
+        <li><strong>Urgencia:</strong> {{ decision.urgency }}</li>
+        <li><strong>Corte de servicio:</strong> {% if decision.service_outage %}Sí{% else %}No{% endif %}</li>
+        <li><strong>Contiene PII:</strong> {% if decision.contains_pii %}Sí ({{ decision.pii_types|join:", " }}){% else %}No{% endif %}</li>
+        <li><strong>Riesgo de seguridad:</strong> {{ decision.security_risk }}</li>
+        <li><strong>Confianza:</strong> {{ decision.confidence }}%</li>
+      </ul>
+
+      {% if decision.short_summary %}
+        <p><strong>Resumen SLM:</strong> {{ decision.short_summary }}</p>
+      {% endif %}
+
+      {% if reason_descriptions %}
+        <h3>Motivos de la decisión</h3>
+        <ul>
+          {% for reason in reason_descriptions %}
+            <li>{{ reason }}</li>
+          {% endfor %}
+        </ul>
       {% endif %}
       <p class="notice">Este resultado es una simulación. No se envió ningún mensaje.</p>
     </section>

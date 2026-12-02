@@ -1,0 +1,17 @@
+{% extends "enterprise/base.html" %}
+{% block title %}Política de decisión{% endblock %}
+{% block content %}
+  <section class="panel narrow">
+    <h1>Política de decisión local</h1>
+    <p>Configura el umbral de confianza del SLM local y las condiciones obligatorias de escalado a revisión humana.</p>
+    <p class="notice">Los correos y llamadas reales nunca se envían a proveedores cloud: si el sistema etiqueta «cloud necesario», la solicitud se detiene en local para revisión humana.</p>
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <div class="actions">
+        <button type="submit">Guardar política</button>
+        <a class="button secondary" href="{% url 'simulacion' %}">Ir a simulación</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

@@ -1,7 +1,14 @@
 from dataclasses import dataclass
+import ipaddress
+import json
 import math
-from typing import Protocol, cast
+import os
+from typing import Any, Protocol, cast
+from urllib.parse import urlsplit
 
+import requests
+
+from enterprise.ports import LocalClassifierInput, LocalClassifierOutput
 from enterprise.vault import VaultUnavailableError
 
 
@@ -122,3 +129,221 @@ class KeyringSecretVault:
             raise VaultUnavailableError(
                 "No se pudo eliminar la credencial del almacén seguro del sistema."
             ) from None
+
+
+def _safe_parse_json(raw: str) -> dict[str, Any]:
+    """Acepta únicamente un objeto JSON íntegro, sin reparar respuestas parciales."""
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {}
+    except json.JSONDecodeError:
+        return {}
+
+
+def _is_loopback_ollama_url(base_url: str) -> bool:
+    """Acepta solo URLs HTTP(S) sin credenciales cuyo host sea loopback literal."""
+    if not base_url or base_url != base_url.strip() or "\\" in base_url:
+        return False
+    if (
+        any(character.isspace() for character in base_url)
+        or "?" in base_url
+        or "#" in base_url
+    ):
+        return False
+
+    try:
+        parsed = urlsplit(base_url)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return False
+
+    if (
+        parsed.scheme.lower() not in {"http", "https"}
+        or not parsed.netloc
+        or hostname is None
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or parsed.netloc.endswith(":")
+        or (port is not None and port == 0)
+    ):
+        return False
+
+    if hostname.casefold() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def _unavailable_output(error_reason: str) -> LocalClassifierOutput:
+    return LocalClassifierOutput(
+        queue_slug="escalado_humano_inmediato",
+        urgency="media",
+        service_outage=False,
+        security_risk="ninguno",
+        confidence=0,
+        unavailable=True,
+        error_reason=error_reason,
+    )
+
+
+def _parse_error_output() -> LocalClassifierOutput:
+    return LocalClassifierOutput(
+        queue_slug="escalado_humano_inmediato",
+        urgency="media",
+        service_outage=False,
+        security_risk="ninguno",
+        confidence=0,
+        parse_error=True,
+        error_reason="slm_respuesta_invalida",
+    )
+
+
+class OllamaLocalClassifier:
+    """Adaptador de inferencia local vía Ollama con fallo seguro."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str | None = None,
+        model: str | None = None,
+        timeout: int | None = None,
+    ) -> None:
+        self.base_url = (
+            base_url or os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+        ).rstrip("/")
+        self.model = model or os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b")
+        self.timeout = (
+            timeout
+            if timeout is not None
+            else int(os.getenv("OLLAMA_TIMEOUT", "60"))
+        )
+
+    def classify(self, item: LocalClassifierInput) -> LocalClassifierOutput:
+        if not _is_loopback_ollama_url(self.base_url):
+            return _unavailable_output("slm_url_no_valida")
+
+        allowed_queues = list(item.allowed_queues) or ["escalado_humano_inmediato"]
+        queue_options = " | ".join(f'"{slug}"' for slug in allowed_queues)
+        output_schema = {
+            "type": "object",
+            "properties": {
+                "cola_destino": {"type": "string", "enum": allowed_queues},
+                "urgencia": {
+                    "type": "string",
+                    "enum": ["baja", "media", "alta", "critica"],
+                },
+                "corte_servicio": {"type": "boolean"},
+                "riesgo_seguridad": {
+                    "type": "string",
+                    "enum": ["ninguno", "bajo", "medio", "alto"],
+                },
+                "confianza": {"type": "integer"},
+                "resumen_corto": {"type": "string"},
+            },
+            "required": [
+                "cola_destino",
+                "urgencia",
+                "corte_servicio",
+                "riesgo_seguridad",
+                "confianza",
+                "resumen_corto",
+            ],
+        }
+        prompt = (
+            "Clasifica esta solicitud de cliente en JSON con estas 6 claves exactas:\n"
+            f'- "cola_destino": {queue_options}\n'
+            '- "urgencia": "baja" | "media" | "alta" | "critica"\n'
+            '- "corte_servicio": true o false\n'
+            '- "riesgo_seguridad": "ninguno" | "bajo" | "medio" | "alto"\n'
+            '- "confianza": entero de 0 a 100\n'
+            '- "resumen_corto": frase breve\n\n'
+            "IMPORTANTE - NEGACIONES:\n"
+            '- "No esta caido del todo" / "No se ha caido" / "No es un corte total" '
+            "NO es corte_servicio.\n\n"
+            "Solicitud:\n"
+            f"Canal: {item.channel}\n"
+            f"Asunto: {item.subject}\n"
+            f"Mensaje: {item.body[:800]}\n"
+        )
+        payload = {
+            "model": self.model,
+            "prompt": prompt,
+            "stream": False,
+            "format": output_schema,
+            "keep_alive": "10m",
+            "options": {
+                "temperature": 0.0,
+                "top_k": 1,
+                "top_p": 0.0,
+                "num_predict": 180,
+                "num_ctx": 2048,
+            },
+        }
+        session: requests.Session | None = None
+        try:
+            session = requests.Session()
+            session.trust_env = False
+            response = session.post(
+                f"{self.base_url}/api/generate",
+                json=payload,
+                timeout=self.timeout,
+                allow_redirects=False,
+            )
+            response.raise_for_status()
+        except (requests.RequestException, ValueError):
+            return _unavailable_output("slm_local_no_disponible")
+        finally:
+            if session is not None:
+                session.close()
+
+        if 300 <= response.status_code < 400:
+            return _unavailable_output("slm_local_no_disponible")
+        try:
+            data = response.json()
+        except (requests.RequestException, ValueError):
+            return _parse_error_output()
+        if (
+            not isinstance(data, dict)
+            or data.get("done") is not True
+            or not isinstance(data.get("response"), str)
+        ):
+            return _parse_error_output()
+
+        raw_response = data["response"]
+        parsed = _safe_parse_json(raw_response)
+        queue_slug = parsed.get("cola_destino")
+        urgency = parsed.get("urgencia")
+        service_outage = parsed.get("corte_servicio")
+        security_risk = parsed.get("riesgo_seguridad")
+        confidence = parsed.get("confianza")
+        short_summary = parsed.get("resumen_corto")
+        if (
+            not isinstance(queue_slug, str)
+            or queue_slug not in allowed_queues
+            or not isinstance(urgency, str)
+            or urgency not in {"baja", "media", "alta", "critica"}
+            or type(service_outage) is not bool
+            or not isinstance(security_risk, str)
+            or security_risk not in {"ninguno", "bajo", "medio", "alto"}
+            or isinstance(confidence, bool)
+            or not isinstance(confidence, int)
+            or not 0 <= confidence <= 100
+            or not isinstance(short_summary, str)
+            or not short_summary.strip()
+            or len(short_summary) > 200
+        ):
+            return _parse_error_output()
+
+        return LocalClassifierOutput(
+            queue_slug=queue_slug,
+            urgency=urgency,
+            service_outage=service_outage,
+            security_risk=security_risk,
+            confidence=confidence,
+            short_summary=short_summary,
+        )

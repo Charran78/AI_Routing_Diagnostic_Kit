@@ -35,6 +35,7 @@ urlpatterns = [
         views.RuleUpdateView.as_view(),
         name="regla_editar",
     ),
+    path("politica/", views.PolicyUpdateView.as_view(), name="politica"),
     path("simulacion/", views.DecisionView.as_view(), name="simulacion"),
     path("golden-set/", views.GoldenSetView.as_view(), name="golden_set"),
     path("auditoria/", views.AuditListView.as_view(), name="auditoria"),

@@ -19,18 +19,21 @@ from django.views.generic import (
     UpdateView,
 )
 
-from enterprise.adapters import KeyringSecretVault
+from enterprise.adapters import KeyringSecretVault, OllamaLocalClassifier
 from enterprise.domain import (
+    Channel,
+    GatekeeperDecision,
     MatchField,
     QueueSpec,
     RoutingRequest,
     RuleSpec,
-    evaluate_rules,
+    evaluate_gatekeeper,
 )
 from enterprise.forms import (
     DecisionForm,
     DepartmentForm,
     GoldenSetUploadForm,
+    PolicyForm,
     QueueForm,
     RuleForm,
     SecretDeleteForm,
@@ -41,6 +44,7 @@ from enterprise.models import (
     AuditEvent,
     Department,
     DjangoAuditRepository,
+    RoutingPolicy,
     RoutingQueue,
     RoutingRule,
 )
@@ -73,6 +77,12 @@ def _configuration_values(instance: object) -> dict[str, str | int | bool | None
             "priority": instance.priority,
             "active": instance.active,
         }
+    if isinstance(instance, RoutingPolicy):
+        return {
+            "confidence_threshold": instance.confidence_threshold,
+            "require_human_on_pii": instance.require_human_on_pii,
+            "require_human_on_medium_security": instance.require_human_on_medium_security,
+        }
     raise TypeError(f"Unsupported auditable configuration: {type(instance).__name__}")
 
 
@@ -95,6 +105,7 @@ class HomeView(LoginRequiredMixin, TemplateView):
                 "queue_count": RoutingQueue.objects.count(),
                 "rule_count": RoutingRule.objects.count(),
                 "audit_count": AuditEvent.objects.count(),
+                "policy": RoutingPolicy.get_solo(),
             }
         )
         return context
@@ -234,20 +245,100 @@ class RuleUpdateView(AuditUpdateView):
     success_url = reverse_lazy("reglas")
 
 
+_ROUTE_LABELS: dict[str, str] = {
+    "regla_local": "Regla determinista local (0 tokens)",
+    "slm_local": "SLM local (Ollama)",
+    "revision_humana": "Revisión humana obligatoria",
+    "cloud_necesario": "Cloud necesario (detenido en el límite local)",
+}
+
+_REASON_LABELS: dict[str, str] = {
+    "regla_determinista": "Coincidencia exacta con regla activa configurada",
+    "slm_local": "Clasificado por SLM local con confianza suficiente",
+    "pii_detectada_bloqueo_cloud": "Datos personales (PII) detectados: salida a cloud bloqueada",
+    "pii_requiere_revision_humana": "Política activa: la presencia de PII exige revisión humana",
+    "corte_servicio_detectado": "Corte total de servicio detectado por palabras clave",
+    "corte_servicio_slm": "Corte total de servicio indicado por el SLM",
+    "negacion_corte_servicio": "Negación explícita de corte total respetada por guardrail",
+    "autenticacion_fallida": "Fallo de autenticación SPF/DMARC",
+    "enlace_ip": "Enlace sospechoso a dirección IP directa",
+    "discrepancia_reply_to": "Dominio de Reply-To distinto al del remitente",
+    "riesgo_seguridad_elevado": "Riesgo de seguridad medio o alto",
+    "baja_confianza_detenido_en_local": "Confianza por debajo del umbral: detenido en local para revisión humana",
+    "baja_confianza_con_restriccion_local": "Confianza baja con PII/riesgo: escalado directo a revisión humana",
+    "slm_local_no_disponible": "SLM local no disponible (fallo seguro a revisión humana)",
+    "slm_respuesta_invalida": "Respuesta inválida del SLM local (fallo seguro a revisión humana)",
+    "cola_slm_desconocida": "La cola propuesta por el SLM no está activa",
+    "sin_regla_coincidente": "Ninguna regla coincidió y el SLM local no se ejecutó",
+}
+
+
+class PolicyUpdateView(LoginRequiredMixin, UpdateView):
+    model = RoutingPolicy
+    form_class = PolicyForm
+    template_name = "enterprise/policy.html"
+    success_url = reverse_lazy("politica")
+
+    def get_object(self, queryset: object = None) -> RoutingPolicy:
+        return RoutingPolicy.get_solo()
+
+    def form_valid(self, form: PolicyForm) -> HttpResponse:
+        with transaction.atomic():
+            response = super().form_valid(form)
+            record_audit(
+                DjangoAuditRepository(),
+                actor=_audit_actor(self.request.user),
+                action="actualizar",
+                object_type="politica",
+                object_id=str(self.object.pk),
+                snapshot={
+                    "confidence_threshold": self.object.confidence_threshold,
+                    "require_human_on_pii": self.object.require_human_on_pii,
+                    "require_human_on_medium_security": (
+                        self.object.require_human_on_medium_security
+                    ),
+                    "configuration_fingerprint": configuration_fingerprint(
+                        _configuration_values(self.object),
+                        settings.SECRET_KEY,
+                    ),
+                },
+            )
+        messages.success(self.request, "Política de decisión guardada.")
+        return response
+
+
+@method_decorator(sensitive_post_parameters(), name="dispatch")
+@method_decorator(sensitive_variables(), name="form_valid")
 class DecisionView(LoginRequiredMixin, FormView):
     template_name = "enterprise/decision.html"
     form_class = DecisionForm
 
+    def _build_slm_classifier(self, use_slm: bool) -> OllamaLocalClassifier | None:
+        return OllamaLocalClassifier() if use_slm else None
+
+    def get_context_data(self, **kwargs: object) -> dict[str, object]:
+        context = super().get_context_data(**kwargs)
+        context.setdefault("policy", RoutingPolicy.get_solo())
+        return context
+
     def form_valid(self, form: DecisionForm) -> HttpResponse:
+        policy = RoutingPolicy.get_solo()
         queues = list(
             RoutingQueue.objects.filter(active=True).select_related("department")
         )
         rules = list(RoutingRule.objects.filter(active=True).select_related("queue"))
-        decision = evaluate_rules(
+        channel = cast(Channel, form.cleaned_data["channel"])
+        auth_status = form.cleaned_data["auth_status"]
+        use_slm = bool(form.cleaned_data.get("use_slm"))
+        decision: GatekeeperDecision = evaluate_gatekeeper(
             RoutingRequest(
                 subject=form.cleaned_data["subject"],
                 sender=form.cleaned_data["sender"],
                 body=form.cleaned_data["body"],
+                channel=channel,
+                reply_to=form.cleaned_data["reply_to"],
+                spf=auth_status,
+                dmarc=auth_status,
             ),
             [
                 RuleSpec(
@@ -267,15 +358,23 @@ class DecisionView(LoginRequiredMixin, FormView):
                     name=queue.name,
                     active=queue.active,
                     destination_configured=bool(queue.email_destination),
+                    slug=queue.slug,
                 )
                 for queue in queues
             ],
+            slm_classifier=self._build_slm_classifier(use_slm),
+            confidence_threshold=policy.confidence_threshold,
+            require_human_on_pii=policy.require_human_on_pii,
+            require_human_on_medium_security=policy.require_human_on_medium_security,
         )
         target = next(
             (queue for queue in queues if queue.pk == decision.queue_id),
             None,
         )
-        decision_configuration = {}
+        decision_configuration: dict[str, str | int | bool | None] = {
+            f"policy_{key}": value
+            for key, value in _configuration_values(policy).items()
+        }
         for rule in rules:
             decision_configuration.update(
                 {
@@ -301,14 +400,34 @@ class DecisionView(LoginRequiredMixin, FormView):
                 "queue_id": decision.queue_id,
                 "rule_id": decision.rule_id,
                 "destination_configured": decision.destination_configured,
+                "channel": channel,
+                "route_outcome": decision.route_outcome,
+                "contains_pii": decision.contains_pii,
+                "security_risk": decision.security_risk,
+                "service_outage": decision.service_outage,
+                "human_review_required": decision.human_review_required,
+                "cloud_blocked": decision.cloud_blocked,
+                "confidence_threshold": policy.confidence_threshold,
                 "configuration_fingerprint": configuration_fingerprint(
                     decision_configuration,
                     settings.SECRET_KEY,
                 ),
             },
         )
+        reason_descriptions = [
+            _REASON_LABELS.get(reason, reason) for reason in decision.reasons
+        ]
         return self.render_to_response(
-            self.get_context_data(form=form, decision=decision, target=target)
+            self.get_context_data(
+                form=form,
+                decision=decision,
+                target=target,
+                policy=policy,
+                route_label=_ROUTE_LABELS.get(
+                    decision.route_outcome, decision.route_outcome
+                ),
+                reason_descriptions=reason_descriptions,
+            )
         )
 
 

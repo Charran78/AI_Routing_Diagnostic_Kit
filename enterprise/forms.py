@@ -1,7 +1,7 @@
 from django import forms
 
 from enterprise.domain import validate_golden_jsonl
-from enterprise.models import Department, RoutingQueue, RoutingRule
+from enterprise.models import Department, RoutingPolicy, RoutingQueue, RoutingRule
 from enterprise.vault import (
     MAX_SECRET_LENGTH,
     SECRET_SERVICES,
@@ -40,15 +40,87 @@ class RuleForm(forms.ModelForm):
         }
 
 
+class PolicyForm(forms.ModelForm):
+    class Meta:
+        model = RoutingPolicy
+        fields = (
+            "confidence_threshold",
+            "require_human_on_pii",
+            "require_human_on_medium_security",
+        )
+        help_texts = {
+            "confidence_threshold": (
+                "Valor de 0 a 100. Por debajo de este umbral el SLM local no "
+                "enruta automáticamente: deriva a revisión humana o marca "
+                "«cloud necesario» detenido en local."
+            ),
+            "require_human_on_pii": (
+                "Si se activa, cualquier solicitud con PII detectada pasa a "
+                "revisión humana antes de reglas o SLM. Si se desactiva, Ollama "
+                "en loopback puede recibir el asunto y el cuerpo original "
+                "(hasta 800 caracteres), incluida la PII; remitente y Reply-To "
+                "se excluyen. La salida a cloud siempre queda bloqueada si hay PII."
+            ),
+            "require_human_on_medium_security": (
+                "El riesgo alto y los cortes de servicio siempre escalan a "
+                "revisión humana. Desactiva esta opción solo si quieres permitir "
+                "que discrepancias simples de Reply-To sigan el flujo local."
+            ),
+        }
+
+
 class DecisionForm(forms.Form):
-    sender = forms.EmailField(label="Remitente", required=False, max_length=254)
+    CHANNEL_CHOICES = (
+        ("email", "Email"),
+        ("llamada", "Llamada (transcripción)"),
+    )
+    AUTH_CHOICES = (
+        ("none", "Sin señal / No aplica"),
+        ("pass", "SPF / DMARC correctos (pass)"),
+        ("fail", "SPF / DMARC fallidos (fail)"),
+    )
+
+    channel = forms.ChoiceField(
+        label="Canal",
+        choices=CHANNEL_CHOICES,
+        required=False,
+        initial="email",
+    )
+    sender = forms.CharField(
+        label="Remitente / Origen",
+        required=False,
+        max_length=254,
+        help_text="Correo electrónico o identificador de llamada (ej. llamada_entrante_07).",
+    )
+    reply_to = forms.CharField(
+        label="Reply-To (opcional)",
+        required=False,
+        max_length=254,
+    )
+    auth_status = forms.ChoiceField(
+        label="Autenticación de correo (SPF/DMARC)",
+        choices=AUTH_CHOICES,
+        required=False,
+        initial="none",
+    )
     subject = forms.CharField(label="Asunto", required=False, max_length=300)
     body = forms.CharField(
-        label="Contenido opcional",
+        label="Contenido / Transcripción",
         required=False,
         max_length=8000,
         widget=forms.Textarea(attrs={"rows": 5}),
     )
+    use_slm = forms.BooleanField(
+        label="Consultar SLM local (Ollama) si ninguna regla coincide",
+        required=False,
+        initial=True,
+    )
+
+    def clean_channel(self) -> str:
+        return self.cleaned_data.get("channel") or "email"
+
+    def clean_auth_status(self) -> str:
+        return self.cleaned_data.get("auth_status") or "none"
 
 
 class GoldenSetUploadForm(forms.Form):
